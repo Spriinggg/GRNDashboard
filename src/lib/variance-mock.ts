@@ -2,6 +2,8 @@
 // Every figure is generated from the outlet, the item and the date, so the same click always shows the same numbers.
 // It sits on the same outlets and daily sales as the other pages (overview-mock.ts). Replace the builders with queries
 // later and keep the shapes.
+import { SHOW_SAMPLE } from "@/lib/flags";
+import { salesVersion } from "@/lib/real-sales";
 import { DOW, LAST_D, LAST_M, MONTHS, OUTLETS, fcPct, rnd, sumDays } from "@/lib/overview-mock";
 import type { Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
@@ -99,7 +101,7 @@ export type Grid = { days: Day[]; cells: Cell[]; sales: number[]; trust: Trust[]
 
 const cache = new Map<string, Grid>();
 export function buildGrid(ranges: Range[]): Grid {
-  const key = JSON.stringify(ranges);
+  const key = salesVersion() + JSON.stringify(ranges); // the version drops the grid when new sales are uploaded
   const hit = cache.get(key);
   if (hit) return hit;
   const days = daysOf(ranges);
@@ -107,6 +109,7 @@ export function buildGrid(ranges: Range[]): Grid {
   const sales = OUTLETS.map((o) => ranges.reduce((s, [m, a, b]) => s + sumDays(o, m, a, b), 0));
   const trust: Trust[] = OUTLETS.map((o, oi) => {
     let nc = 0, ng = 0, nd = 0, complete = 0;
+    if (!SHOW_SAMPLE) return { name: o.name, area: o.area, days: 0, noCount: 0, noGrn: 0, noDed: 0, complete: 0 };
     for (const { m, d } of days) {
       const a = noCount(oi, m, d), b = noGrn(oi, m, d), c = noDed(oi, m, d);
       if (a) nc++;
@@ -118,7 +121,8 @@ export function buildGrid(ranges: Range[]): Grid {
   });
   for (let oi = 0; oi < OUTLETS.length; oi++) {
     const o = OUTLETS[oi];
-    if (o.open > LAST_M) continue;
+    // The item cells are generated from the day's sales. Real sales must not produce generated variance, so only the sample flag builds them.
+    if (!SHOW_SAMPLE || o.open > LAST_M) continue;
     const daySales = days.map(({ m, d }) => (m < o.open ? 0 : sumDays(o, m, d, d)));
     for (let ii = 0; ii < ITEMS.length; ii++) {
       const vals: (number | null)[] = [];
@@ -148,6 +152,7 @@ export const outletName = (oi: number) => OUTLETS[oi].name;
 export const outletArea = (oi: number) => OUTLETS[oi].area;
 // Food cost of an outlet over the period as a share of sales, the same figure as the Profit & loss page uses.
 export function foodCostOf(oi: number, ranges: Range[]): number {
+  if (!SHOW_SAMPLE) return 0; // food cost comes from the stock files, not from sales
   const o = OUTLETS[oi];
   let used = 0, sales = 0;
   for (const [m, a, b] of ranges) {

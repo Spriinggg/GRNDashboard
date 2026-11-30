@@ -1,7 +1,9 @@
 // SAMPLE DATA for the Overview drill-down design. Nothing here comes from Supabase or from real POS files.
 // Every figure is generated from the outlet name and the date, so the same click always shows the same numbers.
 // When the backend is ready, replace the row builders at the bottom with queries and keep the Row shape.
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { outletLocations, type Region } from "@/lib/outlet-locations";
+import { realDayTotal, salesVersion } from "@/lib/real-sales";
 
 export type Metric = "sales" | "pizzas";
 export type Level = "network" | "outlet" | "month" | "day";
@@ -13,7 +15,7 @@ export const LAST_D = 26; // data runs to 26 Nov
 export const IDEAL_FC = 30; // ideal food cost, % of sales
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-export const REGION_LABEL: Record<Region, string> = { klang: "Klang Valley", north: "North", south: "South" };
+export { REGION_LABEL } from "@/lib/outlet-locations";
 
 const HOURS = Array.from({ length: 13 }, (_, i) => i + 10); // 10am to 10pm
 export const hourLabel = (h: number) => (h === 12 ? "12pm" : h > 12 ? `${h - 12}pm` : `${h}am`);
@@ -38,7 +40,7 @@ export const OUTLETS: Profile[] = outletLocations.map((l) => ({
   region: l.region,
   base: 1700 + rnd("b" + l.name) * 3100, // typical weekday sales in RM
   price: 16.5 + rnd("p" + l.name) * 3, // average RM per pizza
-  open: rnd("o" + l.name) < 0.14 ? 2 + Math.floor(rnd("om" + l.name) * 7) : 0, // a few outlets opened during the year
+  open: SHOW_SAMPLE && rnd("o" + l.name) < 0.14 ? 2 + Math.floor(rnd("om" + l.name) * 7) : 0, // a few outlets opened during the year (sample only)
   fcBias: (rnd("f" + l.name) - 0.5) * 5,
 }));
 const byName = (n: string) => OUTLETS.find((o) => o.name === n)!;
@@ -54,14 +56,16 @@ const dowOf = (m: number, d: number) => new Date(Date.UTC(YEAR, m, d)).getUTCDay
 export const dayLong = (m: number, d: number) => `${DOW[dowOf(m, d)]} ${d} ${MONTHS[m]}`;
 
 function daySales(o: Profile, m: number, d: number): number {
-  if (m < o.open) return 0;
+  const real = realDayTotal(o.name, m, d); // an uploaded day gives its real net sales, whatever the flag says
+  if (real !== null) return real; // not rounded, so the sums match the files to the sen
+  if (!SHOW_SAMPLE || m < o.open) return 0; // without the flag every generated figure is 0, so the pages draw empty until real data is loaded
   const ramp = m === o.open ? 0.7 : 1;
   return Math.round(o.base * DOW_F[dowOf(m, d)] * SEASON[m] * (1 + m * 0.012) * ramp * (0.86 + rnd(`d${o.name}${m}-${d}`) * 0.28));
 }
 
 const memo = new Map<string, number>();
 export function sumDays(o: Profile, m: number, d1: number, d2: number): number {
-  const k = `${o.name}|${m}|${d1}|${d2}`;
+  const k = `${salesVersion()}|${o.name}|${m}|${d1}|${d2}`; // the version drops the remembered sums when new sales are uploaded
   let v = memo.get(k);
   if (v === undefined) {
     v = 0;
@@ -75,6 +79,7 @@ export const fcPct = (o: Profile, m: number) => +(29.5 + (rnd(`fc${o.name}${m}`)
 const conv = (o: Profile, metric: Metric, sales: number) => (metric === "sales" ? sales : Math.round(sales / o.price));
 
 function hourSales(o: Profile, m: number, d: number): number[] {
+  if (!SHOW_SAMPLE) return HOURS.map(() => 0); // no file gives sales by hour, so without the flag the hours stay empty
   const total = daySales(o, m, d);
   const weekend = [0, 5, 6].includes(dowOf(m, d));
   const w = HOURS.map((h, i) => PROFILE[i] * (weekend ? WEEKEND_ADJ[i] : 1) * (0.82 + rnd(`h${o.name}${m}-${d}-${h}`) * 0.36));
@@ -101,6 +106,7 @@ export const periodOf = (key: PeriodKey): Period => PERIODS.find((p) => p.key ==
 
 const rangeValue = (o: Profile, ranges: Range[], metric: Metric) => ranges.reduce((s, [m, a, b]) => s + conv(o, metric, sumDays(o, m, a, b)), 0);
 function rangeFc(o: Profile, ranges: Range[]): number | null {
+  if (!SHOW_SAMPLE) return null; // food cost comes from the stock files, not from sales, so it stays empty until those are read
   let w = 0, s = 0;
   for (const [m, a, b] of ranges) {
     const v = sumDays(o, m, a, b);
@@ -135,7 +141,7 @@ export function networkRows(region: "all" | Region, period: PeriodKey, metric: M
     const prev = p.prev ? rangeValue(o, p.prev, metric) : 0;
     return { key: o.name, label: o.name, sub: o.area, value, delta: p.prev ? change(value, prev) : null, fc: rangeFc(o, p.ranges), strong: true };
   });
-  return finish(rows.filter((r) => r.value > 0).sort((a, b) => b.value - a.value));
+  return finish(rows.filter((r) => !SHOW_SAMPLE || r.value > 0).sort((a, b) => b.value - a.value));
 }
 
 export function outletRows(name: string, metric: Metric): Row[] {
@@ -151,7 +157,7 @@ export function outletRows(name: string, metric: Metric): Row[] {
       sub: m === LAST_M ? `to ${LAST_D} Nov` : undefined,
       value: conv(o, metric, v),
       delta: pv > 0 ? change(v / days, pv / lastDay(m - 1)) : null, // daily average, so a part month is fair
-      fc: fcPct(o, m),
+      fc: SHOW_SAMPLE && v > 0 ? fcPct(o, m) : null,
       strong: m !== LAST_M,
     });
   }

@@ -3,6 +3,7 @@
 // Every figure is generated from the outlet, the checklist and the date, so the same click always shows the same numbers.
 // It sits on the same outlets and dates as the other pages (overview-mock.ts). Replace the builders with queries later and
 // keep the shapes.
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { DOW, LAST_D, LAST_M, MONTHS, OUTLETS, rnd } from "@/lib/overview-mock";
 import type { Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
@@ -124,7 +125,7 @@ export function treamsGrid(ranges: Range[]): TGrid {
   const outlets = OUTLETS.map((o, oi) => ({
     o: oi,
     days: days.map(({ m, d, dow }) => {
-      if (m < o.open) return null;
+      if (!SHOW_SAMPLE || m < o.open) return null;
       const c = {} as Record<CType, Cell>;
       for (const t of CTYPES) c[t] = cellOf(o.name, t, m, d, dow);
       return c;

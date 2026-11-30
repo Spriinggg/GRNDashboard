@@ -7,8 +7,8 @@ export type OutletRow = {
   name: string;
   area: string;
   region: Region;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
   ok: string;
   on: boolean;
   days: number;
@@ -19,7 +19,7 @@ export type OutletRow = {
   status: OutletStatus;
 };
 
-// One row for each of the 44 HQ outlets, with the figures of its latest loaded day.
+// One row for each of the 46 HQ outlets, with the figures of its latest loaded day.
 // `daysSaved` is how many days each outlet has saved in Supabase (by outlet key). Not every day is loaded at once, so the count of
 // days cannot come from the loaded days alone.
 export function outletRows(store: Store, daysSaved?: Record<string, number>): OutletRow[] {

@@ -1,5 +1,7 @@
 "use client";
+import { withSalesVersion } from "@/components/with-sales-version";
 
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { fmtDelta } from "@/components/drill-chart";
@@ -37,7 +39,7 @@ const ROLE_OPTIONS: { value: "all" | Role; label: string }[] = [{ value: "all", 
 
 type Row = { o: number; a: Agg };
 
-export default function LabourVsSales() {
+function LabourVsSales() {
   const [period, setPeriod] = useState("mtd");
   const [region, setRegion] = useState<"all" | Region>("all");
   const [role, setRole] = useState<"all" | Role>("all");
@@ -129,7 +131,7 @@ export default function LabourVsSales() {
         subtitle={
           <>
             How much of sales goes to labour, and whether the crew fits the day.{" "}
-            <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span>
+            {SHOW_SAMPLE ? <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span> : null}
           </>
         }
       />
@@ -375,7 +377,7 @@ export default function LabourVsSales() {
         </div>
         <ul className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
           {[
-            ["Net sales", "POS and the delivery apps, every day, 44 of 44 outlets", true],
+            ["Net sales", "POS and the delivery apps, every day, 46 of 46 outlets", true],
             ["Hours worked, pay rates and overtime", "Need the payroll or roster report, one row for each person and day", false],
             ["Roles", "Kitchen, counter and delivery. Need the role on each payroll line", false],
             ["Sales in each hour", "Needs the POS export of sales by hour", false],
@@ -396,3 +398,5 @@ export default function LabourVsSales() {
     </>
   );
 }
+
+export default withSalesVersion(LabourVsSales);

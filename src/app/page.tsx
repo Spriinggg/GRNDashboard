@@ -1,5 +1,7 @@
 "use client";
+import { withSalesVersion } from "@/components/with-sales-version";
 
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChannelLogo } from "@/components/channel-parts";
@@ -56,7 +58,7 @@ const METRIC_LEGEND: Record<MapMetric, { figure: string; hot: string }> = {
   checklists: { figure: "Figure: checklist tasks done", hot: `Under the ${TREAMS_TARGET}% target` },
 };
 
-export default function Dashboard() {
+function Dashboard() {
   const { store, grnDocs, daysByOutlet, ensureRange } = useData();
   const router = useRouter();
   const go = (href: string) => () => router.push(href);
@@ -98,7 +100,7 @@ export default function Dashboard() {
     .filter((d) => okSet.has(d.ok) && d.upAt)
     .sort((a, b) => (b.upAt ?? "").localeCompare(a.upAt ?? ""))[0];
 
-  // The map shows all 44 outlets for the figure chosen. An outlet the filters leave out is drawn as a small grey logo.
+  // The map shows the outlets that have data, for the figure chosen. An outlet the filters leave out is drawn as a small grey logo.
   const baseSet = useMemo(() => new Set(base), [base]);
   const avgShort = useMemo(() => {
     const open = metrics.filter((m) => m.open);
@@ -106,12 +108,14 @@ export default function Dashboard() {
   }, [metrics]);
   const pins: MapPin[] = useMemo(
     () =>
-      outletLocations.map((l, i) => {
+      outletLocations.flatMap((l, i) => {
         const m = metrics[i];
+        // No pin when the outlet has no data yet, or when its position has not been found.
+        if (l.lat === null || l.lng === null || m.sales === 0) return [];
         const out = !m.open || !baseSet.has(i);
         const v = metric === "sales" ? `RM ${compact(m.sales)}` : metric === "short" ? `−RM ${compact(m.short)}` : metric === "labour" ? `${m.labour.toFixed(0)}%` : `${m.treeams.toFixed(0)}%`;
         const hot = !out && (metric === "short" ? m.shortPct > avgShort * 1.25 : metric === "labour" ? m.labour > LABOUR_TARGET : metric === "checklists" ? m.treeams < TREAMS_TARGET : false);
-        return { name: l.name, lat: l.lat, lng: l.lng, region: l.region, value: v, hot, empty: out, title: out ? `${l.name}: not in these filters` : `${l.name}: ${v}`, tip: out ? `${l.name} · not in these filters` : `${l.name} · ${v}` };
+        return [{ name: l.name, lat: l.lat, lng: l.lng, region: l.region, value: v, hot, empty: out, title: out ? `${l.name}: not in these filters` : `${l.name}: ${v}`, tip: out ? `${l.name} · not in these filters` : `${l.name} · ${v}` }];
       }),
     [metrics, metric, baseSet, avgShort],
   );
@@ -124,6 +128,7 @@ export default function Dashboard() {
   const salesChange: Change | null = ov.sales.delta === null ? null : flat(ov.sales.delta, 100) ? { text: `no change ${vs}`, n: 0 } : { text: `${fmtDelta(ov.sales.delta)} ${vs}`, n: ov.sales.delta };
   const ptsChange = (n: number | null, what: string, good?: boolean): Change | null => (n === null ? null : flat(n, 1) ? { text: `${what ? what + " " : ""}no change on the dates before`, n: 0, good } : { text: `${what ? what + " " : ""}${n >= 0 ? "up" : "down"} ${pts(n)}${what ? "" : " on the dates before"}`, n, good });
   const marginChange = ptsChange(ov.pnl.marginPts, "margin");
+  const foodKnown = ov.pnl.food > 0; // no cost of food yet means no gross profit to show
   const foodChange: Change | null = ov.food.delta === null ? null : flat(ov.food.delta, 100) ? { text: "no change on the dates before", n: 0, good: false } : { text: `${ov.food.delta >= 0 ? "up" : "down"} ${Math.abs(ov.food.delta * 100).toFixed(1)}% on the dates before`, n: ov.food.delta, good: false };
   const labourChange = ptsChange(ov.labour.ptsVsBefore, "", false);
   const treamsChange = ptsChange(ov.treeams.ptsVsBefore, "");
@@ -230,20 +235,25 @@ export default function Dashboard() {
               sample
               title="Profit & loss"
               href="/pnl"
-              value={rmShort(ov.pnl.gross)}
-              label={`gross profit, ${ov.pnl.margin.toFixed(1)}% margin`}
-              change={marginChange}
-              note="Net sales less platform fees and the cost of food. Labour and overheads are not in yet."
+              value={foodKnown ? rmShort(ov.pnl.gross) : "–"}
+              label={foodKnown ? `gross profit, ${ov.pnl.margin.toFixed(1)}% margin` : "gross profit, waiting for the cost of food"}
+              change={foodKnown ? marginChange : undefined}
+              note={foodKnown ? "Net sales less platform fees and the cost of food. Labour and overheads are not in yet." : "Needs the GRN and the stock count, which are not read here yet. Net sales and platform fees below are real."}
               visual={
                 <Waterfall
-                  label={`Net sales ${rmShort(net)}, less fees ${rmShort(ov.pnl.fees)}, less the cost of food ${rmShort(ov.pnl.food)}, leaves gross profit ${rmShort(ov.pnl.gross)}.`}
+                  label={foodKnown ? `Net sales ${rmShort(net)}, less fees ${rmShort(ov.pnl.fees)}, less the cost of food ${rmShort(ov.pnl.food)}, leaves gross profit ${rmShort(ov.pnl.gross)}.` : `Net sales ${rmShort(net)}, less fees ${rmShort(ov.pnl.fees)}.`}
                   onOpen={go("/pnl")}
-                  rows={[
-                    { name: "Net sales", range: [0, net], text: `RM ${compact(net)}`, share: 100, color: "var(--muted-foreground)" },
-                    { name: "Fees", range: [net - ov.pnl.fees, net], text: `−${compact(ov.pnl.fees)}`, share: ov.pnl.feesPct, color: "var(--muted-foreground)" },
-                    { name: "Food", range: [ov.pnl.gross, net - ov.pnl.fees], text: `−${compact(ov.pnl.food)}`, share: ov.pnl.foodPct, color: "var(--muted-foreground)" },
-                    { name: "Gross profit", range: [0, ov.pnl.gross], text: `RM ${compact(ov.pnl.gross)}`, share: ov.pnl.margin, color: "var(--primary)" },
-                  ]}
+                  rows={foodKnown
+                    ? [
+                        { name: "Net sales", range: [0, net], text: `RM ${compact(net)}`, share: 100, color: "var(--muted-foreground)" },
+                        { name: "Fees", range: [net - ov.pnl.fees, net], text: `−${compact(ov.pnl.fees)}`, share: ov.pnl.feesPct, color: "var(--muted-foreground)" },
+                        { name: "Food", range: [ov.pnl.gross, net - ov.pnl.fees], text: `−${compact(ov.pnl.food)}`, share: ov.pnl.foodPct, color: "var(--muted-foreground)" },
+                        { name: "Gross profit", range: [0, ov.pnl.gross], text: `RM ${compact(ov.pnl.gross)}`, share: ov.pnl.margin, color: "var(--primary)" },
+                      ]
+                    : [
+                        { name: "Net sales", range: [0, net], text: `RM ${compact(net)}`, share: 100, color: "var(--muted-foreground)" },
+                        { name: "Fees", range: [net - ov.pnl.fees, net], text: `−${compact(ov.pnl.fees)}`, share: ov.pnl.feesPct, color: "var(--muted-foreground)" },
+                      ]}
                 />
               }
               linkText="Open profit & loss"
@@ -355,9 +365,11 @@ export default function Dashboard() {
               linkText="Go to upload"
             />
           </section>
-          <p className="text-xs text-muted-foreground">Cards marked Sample data use generated figures until their reports are loaded. Count &amp; GRN, Outlets and Upload data use the real files.</p>
+          {SHOW_SAMPLE ? <p className="text-xs text-muted-foreground">Cards marked Sample data use generated figures until their reports are loaded. Count &amp; GRN, Outlets and Upload data use the real files.</p> : null}
         </>
       )}
     </>
   );
 }
+
+export default withSalesVersion(Dashboard);

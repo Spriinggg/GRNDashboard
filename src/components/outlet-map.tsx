@@ -20,6 +20,7 @@ const regions: { key: MapRegion; label: string }[] = [
   { key: "klang", label: REGION_LABEL.klang },
   { key: "north", label: REGION_LABEL.north },
   { key: "south", label: REGION_LABEL.south },
+  { key: "east", label: REGION_LABEL.east },
   { key: "all", label: "All" },
 ];
 

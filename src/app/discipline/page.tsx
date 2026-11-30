@@ -87,12 +87,13 @@ export default function Discipline() {
   const outletsMissing = new Set(scoped.filter((r) => !r.complete).map((r) => r.ok)).size;
 
   // The map shows every outlet, so it counts the missing checks of each one for the chosen dates only.
-  const pins: MapPin[] = outletLocations.map((l) => {
+  // An outlet with no data, or with no pin found yet, is not drawn.
+  const pins: MapPin[] = outletLocations.flatMap((l) => {
+    if (l.lat === null || l.lng === null || rows.every((r) => r.ok !== norm(l.name))) return [];
     const mine = rows.filter((r) => r.ok === norm(l.name) && inSpan(r.iso, span));
     const miss = mine.filter((r) => !r.complete).length;
-    const none = rows.every((r) => r.ok !== norm(l.name));
-    const words = none ? "no data yet" : `${miss} of ${mine.length} days with a missing check`;
-    return { name: l.name, lat: l.lat, lng: l.lng, region: l.region, value: String(miss), hot: miss > 0, empty: none, title: `${l.name}: ${words}`, tip: `${l.name} · ${words}` };
+    const words = `${miss} of ${mine.length} days with a missing check`;
+    return [{ name: l.name, lat: l.lat, lng: l.lng, region: l.region, value: String(miss), hot: miss > 0, empty: false, title: `${l.name}: ${words}`, tip: `${l.name} · ${words}` }];
   });
 
   const view = useTableView(filtered, {

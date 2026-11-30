@@ -1,5 +1,7 @@
 "use client";
+import { withSalesVersion } from "@/components/with-sales-version";
 
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { ArrowLeft } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ChannelDonut, ChannelLogo } from "@/components/channel-parts";
@@ -32,7 +34,7 @@ const T_DEL = [
   { value: "low", label: "Under 30%" },
 ];
 
-export default function SalesByChannel() {
+function SalesByChannel() {
   const [measure, setMeasure] = useState<Measure>("sales");
   const [period, setPeriod] = useState<PeriodKey>("mtd");
   const [region, setRegion] = useState<"all" | Region>("all");
@@ -138,7 +140,7 @@ export default function SalesByChannel() {
         subtitle={
           <>
             Where the sales came from: the POS, the US Pizza app and the delivery platforms.{" "}
-            <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span>
+            {SHOW_SAMPLE ? <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span> : null}
           </>
         }
       />
@@ -358,3 +360,5 @@ export default function SalesByChannel() {
     </>
   );
 }
+
+export default withSalesVersion(SalesByChannel);

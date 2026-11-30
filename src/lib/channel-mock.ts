@@ -5,6 +5,8 @@
 import { DOW, LAST_M, MONTHS, OUTLETS, YEAR, lastDay, periodOf, rnd, sumDays } from "@/lib/overview-mock";
 import type { Metric, PeriodKey, Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
+import { SHOW_SAMPLE } from "@/lib/flags";
+import { hasRealSales, realDay, salesVersion } from "@/lib/real-sales";
 
 export type ChannelKey = "walkin" | "app" | "grab" | "shopee" | "panda";
 export type Channel = { key: ChannelKey; label: string; short: string; logo: string; named: boolean; color: string; aov: number; platform: boolean; share: number; growth: number; commission: number; ads: number; service: number; gateway: number; adjust: number; disc: number; scRate: number; sstRate: number };
@@ -58,7 +60,49 @@ export const feesOf = (r: Pick<DeriveRow, "commission" | "ads" | "service" | "ga
 export const settlementOf = (r: DeriveRow) => collectedOf(r) - feesOf(r); // what is left after the platforms take their fees
 export const keptOf = (r: DeriveRow) => (r.gross ? settlementOf(r) / r.gross : 0); // of every ringgit of gross sales, how much is kept
 
+// An outlet with uploaded sales: each uploaded day gives its real figures per channel; a day not uploaded gives the sample figures
+// when the sample flag is on, and nothing otherwise. The pizzas view is still an estimate (sales divided by the channel's average order).
 function over(name: string, ranges: Range[], metric: Metric, fee?: Record<ChannelKey, FeeRow>, dv?: Record<ChannelKey, Deriv>): Vals {
+  if (!hasRealSales(name)) return overMock(name, ranges, metric, fee, dv);
+  const out = zero();
+  for (const [m, a, b] of ranges) {
+    for (let d = a; d <= b; d++) {
+      const day = realDay(name, m, d);
+      if (!day) {
+        if (SHOW_SAMPLE) {
+          const v = overMock(name, [[m, d, d]], metric, fee, dv);
+          for (const k of CHANNEL_KEYS) out[k] += v[k];
+        }
+        continue;
+      }
+      for (const c of CHANNELS) {
+        const r = day[c.key];
+        if (!r) continue;
+        out[c.key] += conv(c, metric, r.net);
+        if (dv) {
+          const x = dv[c.key];
+          x.gross += r.gross || r.net;
+          x.discount += r.discount;
+          x.net += r.net;
+          x.sc += r.sc;
+          x.sst += r.sst;
+        }
+        const f = fee?.[c.key];
+        if (f) {
+          f.sales += r.net;
+          f.commission += r.commission;
+          f.ads += r.ads;
+          f.service += r.service;
+          f.gateway += r.gateway;
+          f.adjust += r.adjust;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function overMock(name: string, ranges: Range[], metric: Metric, fee?: Record<ChannelKey, FeeRow>, dv?: Record<ChannelKey, Deriv>): Vals {
   const o = OUTLETS.find((x) => x.name === name)!;
   const out = zero();
   for (const [m, a, b] of ranges) {
@@ -203,7 +247,7 @@ export function deriveRowsFor(names: string[], ranges: Range[]): DeriveRow[] {
 const outletCache = new Map<string, Deriv>();
 // All channels of one outlet added up. Remembered, because a page asks for it once for every row it draws.
 export function deriveOutlet(name: string, ranges: Range[]): Deriv {
-  const key = name + JSON.stringify(ranges);
+  const key = salesVersion() + name + JSON.stringify(ranges);
   const hit = outletCache.get(key);
   if (hit) return hit;
   const dv = newDeriv();

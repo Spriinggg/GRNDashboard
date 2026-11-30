@@ -7,6 +7,7 @@ import type { ChannelKey } from "@/lib/channel-mock";
 import { LAST_M, MONTHS, OUTLETS, fcPct, lastDay, periodOf, rnd, sumDays } from "@/lib/overview-mock";
 import type { PeriodKey, Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
+import { SHOW_SAMPLE } from "@/lib/flags";
 
 // Which figure is the cost of food. Purchases is what was received on the GRN (goods received, not goods used).
 // Food used is what the stock count and movement say was used. The gap between the two is stock built up or run down.
@@ -37,7 +38,8 @@ export function pnlOf(name: string, ranges: Range[]): Pnl {
     p.fees.adjust += f.adjust;
   }
   p.fees.total = p.fees.commission + p.fees.ads + p.fees.service + p.fees.gateway + p.fees.adjust;
-  for (const [m, a, b] of ranges) {
+  // Food used and purchases come from the stock files and the GRN, which this page does not read yet. They stay 0 unless the sample flag is on.
+  for (const [m, a, b] of SHOW_SAMPLE ? ranges : []) {
     const used = (sumDays(o, m, a, b) * fcPct(o, m)) / 100;
     p.used += used;
     p.grn += used * (1 + swing(name, m));

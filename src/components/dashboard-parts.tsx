@@ -1,5 +1,6 @@
 "use client";
 
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { ArrowRight, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { Card } from "@/components/ui/card";
@@ -28,7 +29,7 @@ export function OverviewCard({ title, href, linkText = "View details", sample, v
             <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
           </Link>
         </h2>
-        {sample ? <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span> : null}
+        {sample && SHOW_SAMPLE ? <span className="shrink-0 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span> : null}
       </div>
       {empty ? (
         <p className="rounded-lg bg-muted p-3 text-sm text-muted-foreground">{empty}</p>

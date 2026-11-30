@@ -34,17 +34,22 @@ export default function Outlets() {
   const [cardName, setCardName] = useState<string | null>(null);
 
   const all = useMemo(() => outletRows(store, daysByOutlet), [store, daysByOutlet]);
-  const pins: MapPin[] = all.map((r) => ({
-    name: r.name,
-    lat: r.lat,
-    lng: r.lng,
-    region: r.region,
-    value: r.on ? RM(r.total) : "",
-    hot: r.on && r.crit > 0,
-    empty: !r.on,
-    title: r.on ? `${r.name}: food variance ${RM(r.total)}, ${r.flagged} items flagged` : `${r.name}: no data yet`,
-    tip: r.on ? `${r.name} · ${RM(r.total)} · ${r.flagged} flagged` : `${r.name} · no data yet`,
-  }));
+  // An outlet with no data, or with no pin found yet, is not drawn on the map. It still shows in the table.
+  const pins: MapPin[] = all.flatMap((r) =>
+    r.on && r.lat !== null && r.lng !== null
+      ? [{
+          name: r.name,
+          lat: r.lat,
+          lng: r.lng,
+          region: r.region,
+          value: RM(r.total),
+          hot: r.crit > 0,
+          empty: false,
+          title: `${r.name}: food variance ${RM(r.total)}, ${r.flagged} items flagged`,
+          tip: `${r.name} · ${RM(r.total)} · ${r.flagged} flagged`,
+        }]
+      : [],
+  );
   const withData = all.filter((r) => r.on);
   const critN = withData.filter((r) => r.status === "crit").length;
 
@@ -77,7 +82,7 @@ export default function Outlets() {
 
   return (
     <>
-      <PageHeader title="Outlets" subtitle={`44 HQ outlets · ${withData.length} with data`} />
+      <PageHeader title="Outlets" subtitle={`${all.length} HQ outlets ·${withData.length} with data`} />
 
       <section aria-label="Summary" className="flex flex-col gap-2">
         <div className="grid gap-4 md:grid-cols-12">

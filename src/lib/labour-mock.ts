@@ -2,6 +2,7 @@
 // Every figure is generated from the outlet and the date, so the same click always shows the same numbers. It sits on
 // the same outlets and daily sales as the other pages (overview-mock.ts). Replace the builders with queries later and
 // keep the shapes.
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { DOW, LAST_D, LAST_M, MONTHS, OUTLETS, hourRows, rnd, sumDays } from "@/lib/overview-mock";
 import type { Profile, Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
@@ -72,7 +73,7 @@ export function labourGrid(ranges: Range[]): LGrid {
   const hit = cache.get(key);
   if (hit) return hit;
   const days = daysOf(ranges);
-  const outlets = OUTLETS.map((o, oi) => ({ o: oi, days: days.map(({ m, d, dow }) => (m < o.open ? null : dayOf(oi, m, d, dow, sumDays(o, m, d, d)))) }));
+  const outlets = OUTLETS.map((o, oi) => ({ o: oi, days: days.map(({ m, d, dow }) => (!SHOW_SAMPLE || m < o.open ? null : dayOf(oi, m, d, dow, sumDays(o, m, d, d)))) }));
   const g = { days, outlets };
   cache.set(key, g);
   return g;

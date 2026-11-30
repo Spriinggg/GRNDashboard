@@ -1,5 +1,6 @@
 "use client";
 
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { Search, X } from "lucide-react";
 import Link from "next/link";
 import { Suspense, useMemo, useState } from "react";
@@ -75,9 +76,11 @@ function DayVariance() {
             <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">Upload the Stock Count file for an outlet and day to see the item by item variance.</p>
             <div className="mt-4 flex flex-wrap justify-center gap-2">
               <Button nativeButton={false} render={<Link href="/upload" />}>Go to Upload</Button>
-              <Button variant="outline" onClick={loadSample}>
-                Load sample day
-              </Button>
+              {SHOW_SAMPLE ? (
+                <Button variant="outline" onClick={loadSample}>
+                  Load sample day
+                </Button>
+              ) : null}
             </div>
           </div>
         </Card>

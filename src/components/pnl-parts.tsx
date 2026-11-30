@@ -76,7 +76,7 @@ type Line = { key: string; label: React.ReactNode; v: number | null; prev: numbe
 // The profit and loss statement, one column of lines. Net sales, platform fees and the cost of food open to show what
 // they are made of. The lines for labour, rent and other costs are there but marked Planned, so nobody reads a missing
 // cost as a zero cost.
-export function PnlStatement({ p, prev, basis }: { p: Pnl; prev: Pnl | null; basis: Basis }) {
+export function PnlStatement({ p, prev, basis, foodKnown = true }: { p: Pnl; prev: Pnl | null; basis: Basis; foodKnown?: boolean }) {
   const [open, setOpen] = useState<Record<string, boolean>>({ sales: false, fees: false, cost: false });
   const toggle = (k: string) => setOpen((o) => ({ ...o, [k]: !o[k] }));
   const net = p.sales - p.fees.total;
@@ -102,8 +102,9 @@ export function PnlStatement({ p, prev, basis }: { p: Pnl; prev: Pnl | null; bas
         }))
       : []),
     { key: "net", label: "Net revenue after fees", v: net, prev: prevNet, kind: "total", watch: true },
-    { key: "cost", label: `Less: cost of food (${basis === "grn" ? "GRN purchases" : "food used"})`, v: -costOf(p, basis), prev: prev ? -costOf(prev, basis) : null, kind: "main", open: "cost" },
-    ...(open.cost
+    // Until the GRN and the stock count are read there is no cost of food, so there is no gross profit either. Both stay as Planned.
+    ...(!foodKnown ? [{ key: "cost", label: `Less: cost of food (${basis === "grn" ? "GRN purchases" : "food used"})`, v: null, prev: null, kind: "planned" } as Line] : [{ key: "cost", label: `Less: cost of food (${basis === "grn" ? "GRN purchases" : "food used"})`, v: -costOf(p, basis), prev: prev ? -costOf(prev, basis) : null, kind: "main", open: "cost" } as Line]),
+    ...(open.cost && foodKnown
       ? ([basis, other] as Basis[]).map((b): Line => ({
           key: "c-" + b,
           label: (
@@ -117,7 +118,9 @@ export function PnlStatement({ p, prev, basis }: { p: Pnl; prev: Pnl | null; bas
           kind: "sub",
         }))
       : []),
-    { key: "gp", label: "Gross profit", v: grossOf(p, basis), prev: prev ? grossOf(prev, basis) : null, kind: "total", watch: true },
+    foodKnown
+      ? { key: "gp", label: "Gross profit", v: grossOf(p, basis), prev: prev ? grossOf(prev, basis) : null, kind: "total", watch: true }
+      : { key: "gp", label: "Gross profit", v: null, prev: null, kind: "planned" },
     { key: "labour", label: "Labour cost", v: null, prev: null, kind: "planned" },
     { key: "rent", label: "Rent and utilities", v: null, prev: null, kind: "planned" },
     { key: "other", label: "Other overheads", v: null, prev: null, kind: "planned" },
@@ -160,7 +163,11 @@ export function PnlStatement({ p, prev, basis }: { p: Pnl; prev: Pnl | null; bas
           })}
         </tbody>
       </table>
-      <p className="mt-2 text-xs text-muted-foreground">Margin {(marginOf(p, basis) * 100).toFixed(1)}% of net sales. Labour, rent and other costs are Planned: their reports are not added yet, so gross profit is not yet a full profit.</p>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {foodKnown
+          ? `Margin ${(marginOf(p, basis) * 100).toFixed(1)}% of net sales. Labour, rent and other costs are Planned: their reports are not added yet, so gross profit is not yet a full profit.`
+          : "Cost of food and gross profit are Planned: the GRN and stock count are not read here yet, so there is no gross profit to show. Labour, rent and other costs are Planned too."}
+      </p>
     </div>
   );
 }

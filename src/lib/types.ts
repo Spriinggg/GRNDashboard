@@ -5,6 +5,9 @@ export type Sales = { pizzas: number; units: number; net: number };
 export type GrnItem = { code: string; desc: string; qty: number; uom: string };
 export type Grn = { no: string; storage: string; date: string; items: GrnItem[] };
 export type Channels = { shopee?: number; grab?: number; panda?: number; app?: number; appOrders?: number; walkin?: number };
+/** One platform's figures for one outlet and day. Money is an exact decimal string, null where the file never stated it. */
+export type PlatformSlice = { records: number; amounts: Record<string, string | null> };
+export type Platforms = Partial<Record<'grab' | 'shopee' | 'apps', PlatformSlice>>;
 export type Day = {
   ok: string;
   outlet: string;
@@ -20,6 +23,7 @@ export type Day = {
   sum?: { sales: number; ideal: number; actual: number };
   grns?: Grn[];
   channels?: Channels;
+  platforms?: Platforms;
   files?: string[];
   upAt?: string;
   upBy?: string;

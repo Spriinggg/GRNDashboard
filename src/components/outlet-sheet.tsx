@@ -1,5 +1,6 @@
 "use client";
 
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { AlertTriangle, ArrowRight, CircleAlert, CircleCheck, CircleSlash } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -45,7 +46,7 @@ function Score({ label, figure, note, tone, sample }: { label: string; figure: s
       <div className="min-w-0">
         <p className="text-sm font-medium">
           {label}
-          {sample ? <span className="ml-2 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span> : null}
+          {sample && SHOW_SAMPLE ? <span className="ml-2 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span> : null}
         </p>
         <p className="text-xs text-muted-foreground">{note}</p>
       </div>

@@ -10,6 +10,9 @@ import { datesFor, firstKeyWithItems, toIsoDate } from "@/lib/calc";
 import { NO_SPAN, type DateSpan } from "@/lib/date-span";
 import { detect, ensure, ingestCount, ingestMovement, ingestSales, rowsOf } from "@/lib/parse";
 import { ingestAppOrders, ingestChecklist, ingestGrn, parseGrnPdf } from "@/lib/parse-extra";
+import { detectPlatform, parsePlatformSheets, readSheets } from "@/lib/platform-import";
+import { ingestPlatform } from "@/lib/platform-ingest";
+import { setRealSales } from "@/lib/real-sales";
 import { SAMPLE_ITEMS, SAMPLE_MV } from "@/lib/sample";
 import { describeError, errorDialog, reportError } from "@/lib/notify";
 import type { DialogItem } from "@/lib/notify";
@@ -30,6 +33,8 @@ const isoMinus = (iso: string, days: number) => {
 const NAME_OF: Record<string, Kind> = { stockcount: "stockcount", movement: "movement", sales: "sales", apporders: "channels", checklist: "checklist" };
 
 type Ctx = {
+  /** Changes whenever the uploaded sales change. A page that remembers sales results keys on it. */
+  salesVer: number;
   store: Store;
   curO: string | null;
   curD: string | null;
@@ -307,6 +312,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const grn: string[] = [];
       const touched = new Set<string>();
       const failed: DialogItem[] = [];
+      const notes: DialogItem[] = []; // things worth a look in files that were read fine, such as stores that matched no outlet
       let clNew = false;
       toast.loading(`Reading ${total} ${total === 1 ? "file" : "files"}`, { id: UPLOAD_TOAST, description: "Please keep this page open." });
       try {
@@ -328,28 +334,54 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
               names.grn.push(f.name);
               mine.push(key);
             } else {
-              const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: "array", dense: true });
-              const k = detect(wb);
-              const R = rowsOf(wb);
-              if (k === "stockcount") mine.push(...ingestCount(draft, R));
-              else if (k === "movement") mine.push(...ingestMovement(draft, R));
-              else if (k === "sales") mine.push(...ingestSales(draft, R));
-              else if (k === "apporders") mine.push(...ingestAppOrders(draft, R));
-              else if (k === "checklist") {
-                if (!ingestChecklist(cl, R)) {
-                  failed.push({ name: f.name, detail: "The file was recognised as a checklist report, but no checklist rows could be read from it." });
+              const bytes = new Uint8Array(await f.arrayBuffer());
+              // Grab and Shopee exports have their own reader: it needs every sheet, exact dates and, for a CSV, the text as written.
+              // App exports keep the reader below.
+              const platformOf = (csv: boolean) => {
+                const sheets = readSheets(XLSX, bytes, csv);
+                const p = detectPlatform(sheets);
+                return p && p !== "Apps" ? parsePlatformSheets(sheets, p) : null;
+              };
+              const csvPlatform = /\.csv$/i.test(f.name) ? platformOf(true) : null;
+              const wb = csvPlatform ? null : XLSX.read(bytes, { type: "array", dense: true });
+              const k = wb ? detect(wb) : null;
+              const platform = csvPlatform ?? (wb && k === null ? platformOf(false) : null);
+              if (platform) {
+                const got = ingestPlatform(draft, platform);
+                if (!got.length) {
+                  failed.push({ name: f.name, detail: `This ${platform.platform} file was recognised, but none of its rows matched an outlet in ${platform.month}.${platform.issues.filter((x) => x.severity !== "info").map((x) => " " + x.message).join("")}` });
                   continue;
                 }
-                clNew = true;
-              } else {
-                failed.push({ name: f.name, detail: "This file was not recognised as a Zeoniq, Codemax or TreeAMS export. Check that it is the right report." });
-                continue;
+                mine.push(...got);
+                names.channels.push(f.name);
+                // The dialog speaks plain words. The exact wording stays in the console for Finance, and a finding that is a Finance decision is not shown.
+                for (const x of platform.issues) {
+                  if (x.severity === "info") continue;
+                  console.info(`[${f.name}] ${x.code}: ${x.message}`);
+                  if (x.plain !== "") notes.push({ name: f.name, detail: x.plain ?? x.message });
+                }
+              } else if (wb) {
+                const R = rowsOf(wb);
+                if (k === "stockcount") mine.push(...ingestCount(draft, R));
+                else if (k === "movement") mine.push(...ingestMovement(draft, R));
+                else if (k === "sales") mine.push(...ingestSales(draft, R));
+                else if (k === "apporders") mine.push(...ingestAppOrders(draft, R));
+                else if (k === "checklist") {
+                  if (!ingestChecklist(cl, R)) {
+                    failed.push({ name: f.name, detail: "The file was recognised as a checklist report, but no checklist rows could be read from it." });
+                    continue;
+                  }
+                  clNew = true;
+                } else {
+                  failed.push({ name: f.name, detail: "This file was not recognised as a Zeoniq, Codemax, TreeAMS, Grab or Shopee export. Check that it is the right report." });
+                  continue;
+                }
+                if (k !== "checklist" && !mine.length) {
+                  failed.push({ name: f.name, detail: "The file was recognised, but no outlet or date could be read from it." });
+                  continue;
+                }
+                if (k) names[NAME_OF[k]].push(f.name);
               }
-              if (k !== "checklist" && !mine.length) {
-                failed.push({ name: f.name, detail: "The file was recognised, but no outlet or date could be read from it." });
-                continue;
-              }
-              names[NAME_OF[k]].push(f.name);
             }
           } catch (e) {
             console.error("parse fail", f.name, e);
@@ -401,6 +433,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           });
         } else {
           toast.success(`${ok} ${ok === 1 ? "file" : "files"} added`, { id: UPLOAD_TOAST, description: supabase ? `${touched.size} outlet ${touched.size === 1 ? "day" : "days"} saved to Supabase.` : "Kept on this computer only.", duration: 6000 });
+        }
+        if (notes.length && !saveError) {
+          void errorDialog({ icon: "warning", title: "Added, but please check", text: "Your files were added. Some rows were left out of the figures:", items: notes });
         }
       } catch (e) {
         toast.dismiss(UPLOAD_TOAST);
@@ -521,9 +556,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const cur = curO && curD ? (store[curO + "|" + curD] ?? null) : null;
+  // The Sales pages read the uploaded sales from lib/real-sales. It is rebuilt here, before the pages render, and its version
+  // goes to the pages so they drop what they remembered.
+  const salesVer = useMemo(() => setRealSales(store), [store]);
   const value = useMemo<Ctx>(
-    () => ({ store, curO, curD, cur, setOutlet, setDate: setCurD, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, ensureRange, ranging: ranging > 0, handleFiles, loadSample, clearAll, openCode, setOpenCode, checklist, requests, deleteDay, requestDelete, rejectRequest }),
-    [store, curO, curD, cur, setOutlet, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, ensureRange, ranging, handleFiles, loadSample, clearAll, openCode, checklist, requests, deleteDay, requestDelete, rejectRequest],
+    () => ({ salesVer, store, curO, curD, cur, setOutlet, setDate: setCurD, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, ensureRange, ranging: ranging > 0, handleFiles, loadSample, clearAll, openCode, setOpenCode, checklist, requests, deleteDay, requestDelete, rejectRequest }),
+    [salesVer, store, curO, curD, cur, setOutlet, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, ensureRange, ranging, handleFiles, loadSample, clearAll, openCode, checklist, requests, deleteDay, requestDelete, rejectRequest],
   );
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }
