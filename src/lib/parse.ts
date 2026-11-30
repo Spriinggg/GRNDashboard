@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx';
-import type { Day, Item, Store } from './types';
+import type { Day, Item, Mv, Store } from './types';
 import { S, num, norm, clean, titl } from './calc';
 
 type Row = unknown[];
@@ -86,7 +86,9 @@ export function ingestCount(store: Store, R: Row[]): string[] {
 }
 
 export function ingestMovement(store: Store, R: Row[]): string[] {
-  const keys = new Set<string>();
+  // Build each outlet-day's movement fresh from this file's rows, then replace the day's mv.
+  // Re-uploading the same file then gives the same result instead of doubling in/out and events.
+  const fresh = new Map<string, { disp: unknown; date: string; mv: Record<string, Mv> }>();
   for (let i = 1; i < R.length; i++) {
     const row = R[i];
     if (!row) continue;
@@ -94,17 +96,22 @@ export function ingestMovement(store: Store, R: Row[]): string[] {
     if (!code.startsWith('USRW')) continue;
     const date = dateOf(row[0]);
     const key = norm(row[4]) + '|' + date;
-    const d = ensure(store, key, row[4], date);
-    keys.add(key);
-    if (!d.mv) d.mv = {};
-    const m = d.mv[code] || (d.mv[code] = { code, name: titl(row[2]), in: 0, outPos: 0, cost: 0, events: [] });
+    let f = fresh.get(key);
+    if (!f) { f = { disp: row[4], date, mv: {} }; fresh.set(key, f); }
+    const m = f.mv[code] || (f.mv[code] = { code, name: titl(row[2]), in: 0, outPos: 0, cost: 0, events: [] });
     const qin = num(row[9]), qout = num(row[11]), rem = S(row[14]);
     m.in += qin;
     if (!m.cost) { const c = num(row[7]); if (c > 0) m.cost = c; }
     if (rem.startsWith('(POS ADJUSTMENT)')) m.outPos += qout;
     else m.events.push({ t: timeOf(row[0]), in: qin, out: qout, r: rem, u: qin > 0 ? S(row[10]) : S(row[12]) });
   }
-  return [...keys];
+  const keys: string[] = [];
+  for (const [key, f] of fresh) {
+    const d = ensure(store, key, f.disp, f.date);
+    d.mv = f.mv; // replace, so a re-upload does not stack on top of the old numbers
+    keys.push(key);
+  }
+  return keys;
 }
 
 export function ingestSales(store: Store, R: Row[]): string[] {
