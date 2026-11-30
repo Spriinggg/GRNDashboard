@@ -29,3 +29,14 @@ function bothEnds(from: string, to: string) {
 
 export const spanText = (s: DateSpan) =>
   s.from && s.to ? bothEnds(s.from, s.to) : s.to ? `up to ${formatDate(s.to)}` : s.from ? `from ${formatDate(s.from)}` : "any date";
+
+// A day-of-week filter that sits alongside a DateSpan. Weekend is Saturday and Sunday; weekday is Monday to Friday.
+export type Dow = "all" | "weekday" | "weekend";
+export const isWeekend = (iso: string) => {
+  const d = fromIso(iso).getDay(); // 0 Sun … 6 Sat
+  return d === 0 || d === 6;
+};
+export const inDow = (iso: string, dow: Dow) => dow === "all" || (dow === "weekend" ? isWeekend(iso) : !isWeekend(iso));
+// Range and day-of-week together: the one predicate a page filters its days with.
+export const inFilter = (iso: string, s: DateSpan, dow: Dow = "all") => inSpan(iso, s) && inDow(iso, dow);
+export const dowText = (dow: Dow) => (dow === "weekday" ? "Weekdays" : dow === "weekend" ? "Weekends" : "All days");

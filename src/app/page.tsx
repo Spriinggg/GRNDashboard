@@ -19,8 +19,8 @@ import { RM, signTone } from "@/lib/calc";
 import { dayRows } from "@/lib/checks";
 import { CHANNELS } from "@/lib/channel-mock";
 import { MTD_SPAN, SAMPLE_MAX, SAMPLE_MIN, buildOverview, outletMetrics, previousSpan, spanDays } from "@/lib/dashboard-data";
-import { isOpen, spanText, toIso } from "@/lib/date-span";
-import type { DateSpan } from "@/lib/date-span";
+import { dowText, isOpen, spanText, toIso } from "@/lib/date-span";
+import type { DateSpan, Dow } from "@/lib/date-span";
 import { TARGET as LABOUR_TARGET } from "@/lib/labour-mock";
 import { OUTLETS, REGION_LABEL } from "@/lib/overview-mock";
 import { outletLocations } from "@/lib/outlet-locations";
@@ -63,6 +63,7 @@ function Dashboard() {
   const router = useRouter();
   const go = (href: string) => () => router.push(href);
   const [span, setSpan] = useState<DateSpan>(MTD);
+  const [dow, setDow] = useState<Dow>("all");
   const [region, setRegion] = useState<"all" | Region>("all");
   const [q, setQ] = useState("");
   // An outlet chosen on the map makes every card about that outlet.
@@ -81,8 +82,8 @@ function Dashboard() {
   const base = useMemo(() => OUTLETS.map((_, o) => o).filter((o) => (region === "all" || OUTLETS[o].region === region) && (!needle || (OUTLETS[o].name + " " + OUTLETS[o].area).toLowerCase().includes(needle))), [region, needle]);
   const pool = useMemo(() => (picked ? OUTLETS.map((_, o) => o).filter((o) => OUTLETS[o].name === picked) : base), [picked, base]);
   const poolNames = useMemo(() => new Set(pool.map((o) => OUTLETS[o].name.toLowerCase())), [pool]);
-  const ov = useMemo(() => buildOverview(span, pool), [span, pool]);
-  const metrics = useMemo(() => outletMetrics(span), [span]);
+  const ov = useMemo(() => buildOverview(span, pool, dow), [span, pool, dow]);
+  const metrics = useMemo(() => outletMetrics(span, dow), [span, dow]);
 
   // Real files: Count & GRN, Outlets and Uploads. Outlets use the latest loaded day, the other two the dates chosen.
   const outlets = useMemo(() => outletRows(store, daysByOutlet).filter((r) => poolNames.has(r.name.toLowerCase())), [store, daysByOutlet, poolNames]);
@@ -135,6 +136,7 @@ function Dashboard() {
 
   const clearAll = () => {
     setSpan(MTD);
+    setDow("all");
     setRegion("all");
     setQ("");
     setPicked("");
@@ -153,12 +155,13 @@ function Dashboard() {
           ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
           ...(q ? [{ key: "q", label: `Search: “${q}”`, onClear: () => setQ("") }] : []),
           ...(span.from !== MTD.from || span.to !== MTD.to ? [{ key: "dates", label: `Dates: ${spanText(span)}`, onClear: () => setSpan(MTD) }] : []),
+          ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
         ]}
         onClearAll={clearAll}
         summary={`${picked || `${pool.length} ${pool.length === 1 ? "outlet" : "outlets"}`} · ${spanText(span)} (${dayNote}) · ${vs}`}
         extra={
           <>
-            <DateRangeFilter label="Dates" value={span} onChange={(v) => setSpan(isOpen(v) ? MTD : v)} min={SAMPLE_MIN} max={SAMPLE_MAX} />
+            <DateRangeFilter label="Dates" value={span} onChange={(v) => setSpan(isOpen(v) ? MTD : v)} min={SAMPLE_MIN} max={SAMPLE_MAX} dow={dow} onDowChange={setDow} />
             <PresetGroup presets={PRESETS} value={span} onPick={setSpan} />
             {!label ? <span className="text-xs text-muted-foreground">Custom dates, {spanDays(span)} days</span> : null}
           </>
