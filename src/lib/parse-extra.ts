@@ -1,4 +1,4 @@
-import type { Checklist, Grn, Store } from './types';
+import type { Checklist, ChecklistStatus, Grn, Store } from './types';
 import { S, num, norm } from './calc';
 import { dateOf, ensure, unsafe } from './parse';
 
@@ -59,13 +59,22 @@ export function ingestAppOrders(store: Store, R: Row[]): string[] {
 const clShort = (n: string) =>
   /opening/i.test(n) ? 'Opening' : /closing/i.test(n) ? 'Closing' : /cash/i.test(n) ? 'Cash' : /manager|objective|hourly/i.test(n) ? 'Manager' : S(n).replace(/^MY OPS - /i, '').slice(0, 14);
 
-// Mutates the checklist; returns true when any row was read.
+const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+// The day heading of a Treeams block, "01 Nov 2026", as YYYY-MM-DD (null when it is not a date).
+const clDay = (v: unknown): string | null => {
+  const m = S(v).match(/^(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\s+(\d{4})$/);
+  const mi = m ? MON.indexOf(m[2].toLowerCase()) : -1;
+  return m && mi >= 0 ? `${m[3]}-${String(mi + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}` : null;
+};
+const CL_STATUS: ChecklistStatus[] = ['O', 'P', 'C', 'X'];
+
+// Mutates the checklist; returns true when any day was read.
+// Every day is 4 columns, one marked 1 for the checklist: Open, In Progress, Completed, Closed. Only Completed is done.
+// Days are merged into what is stored by date, so a second month adds to the first and the same file twice changes nothing.
 export function ingestChecklist(cl: Checklist, R: Row[]): boolean {
-  // Read this file into a fresh tally, then replace the outlet/section entries it covers.
-  // Re-uploading the same file then gives the same counts instead of doubling done/exp.
-  const fresh: Checklist = {};
+  const fresh: Record<string, Record<string, Record<string, ChecklistStatus>>> = {};
   let o: string | null = null;
-  let cols: number[] = [];
+  let cols: { c: number; day: string }[] = [];
   let any = false;
   for (const row of R) {
     if (!row) continue;
@@ -74,28 +83,32 @@ export function ingestChecklist(cl: Checklist, R: Row[]): boolean {
     if (nm) {
       o = nm[1].trim();
       cols = [];
-      for (let c = 1; c < row.length; c++) if (S(row[c])) cols.push(c);
+      for (let c = 1; c < row.length; c++) {
+        const day = clDay(row[c]);
+        if (day) cols.push({ c, day });
+      }
       continue;
     }
     if (o && a && !unsafe(o)) {
       const s = clShort(a);
       if (unsafe(s)) continue;
-      const ob = (fresh[o] = fresh[o] || {});
-      const e = (ob[s] = ob[s] || { done: 0, exp: 0 });
-      for (const c of cols) {
-        const comp = num(row[c]), exp = num(row[c + 3]);
-        if (exp > 0) {
-          e.exp++;
-          if (comp > 0) e.done++;
-          any = true;
-        }
+      const days = ((fresh[o] = fresh[o] || {})[s] = fresh[o][s] || {});
+      for (const { c, day } of cols) {
+        const at = [0, 1, 2, 3].find((k) => num(row[c + k]) > 0);
+        if (at === undefined) continue;
+        days[day] = CL_STATUS[at];
+        any = true;
       }
     }
   }
   for (const outlet of Object.keys(fresh)) {
     if (unsafe(outlet)) continue;
     const ob = (cl[outlet] = cl[outlet] || {});
-    for (const sec of Object.keys(fresh[outlet])) ob[sec] = fresh[outlet][sec];
+    for (const sec of Object.keys(fresh[outlet])) {
+      const days = { ...(ob[sec]?.days ?? {}), ...fresh[outlet][sec] };
+      const all = Object.values(days);
+      ob[sec] = { done: all.filter((x) => x === 'C').length, exp: all.length, days };
+    }
   }
   return any;
 }
