@@ -439,7 +439,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             action: { label: "See which", onClick: () => void errorDialog({ icon: "warning", title: `${failed.length} ${failed.length === 1 ? "file" : "files"} could not be read`, text: "The other files were added.", items: failed }) },
           });
         } else {
-          toast.success(`${ok} ${ok === 1 ? "file" : "files"} added`, { id: UPLOAD_TOAST, description: supabase ? `${touched.size} outlet ${touched.size === 1 ? "day" : "days"} saved to Supabase.` : "Kept on this computer only.", duration: 6000 });
+          // A checklist saves to its own row, not an outlet day, so count it in the message instead of showing "0 days".
+          const saved = [touched.size ? `${touched.size} outlet ${touched.size === 1 ? "day" : "days"}` : "", clNew ? "the checklist" : ""].filter(Boolean).join(" and ");
+          toast.success(`${ok} ${ok === 1 ? "file" : "files"} added`, { id: UPLOAD_TOAST, description: supabase ? `${saved || "Nothing new"} saved to Supabase.` : "Kept on this computer only.", duration: 6000 });
         }
         if (notes.length && !saveError) {
           void errorDialog({ icon: "warning", title: "Added, but please check", text: "Your files were added. Some rows were left out of the figures:", items: notes });
