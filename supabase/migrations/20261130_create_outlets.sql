@@ -1,5 +1,6 @@
 -- The list of outlets, and the names each outlet goes by in every source file.
--- NOT APPLIED YET. Review, then run once in the Supabase SQL editor (or apply_migration), then run supabase/outlets_seed.sql.
+-- Applied to the grn-dashboard Supabase project on 30 November 2026, followed by outlets_seed.sql and outlets_locations_seed.sql.
+-- It is safe to run again (create if not exists); run the two seed files after it on a new project.
 -- Needs public.is_admin() from supabase/auth_setup.sql.
 
 create table if not exists public.outlets (
