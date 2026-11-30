@@ -5,7 +5,7 @@
 import { CHANNEL_KEYS } from "@/lib/channel-mock";
 import type { ChannelKey } from "@/lib/channel-mock";
 import { fromIso, toIso } from "@/lib/date-span";
-import type { DateSpan } from "@/lib/date-span";
+import type { DateSpan, Dow } from "@/lib/date-span";
 import { TARGET as LABOUR_TARGET, byDay as labourByDay, labourGrid, aggregate as labourAgg, otPct, pctOf as labourPct, perHour } from "@/lib/labour-mock";
 import { LAST_D, LAST_M, MONTHS, OUTLETS, dim, sumDays } from "@/lib/overview-mock";
 import type { Range } from "@/lib/overview-mock";
@@ -39,6 +39,21 @@ export function spanToRanges(s: DateSpan): Range[] {
   return out;
 }
 
+// The same, but keeping only weekdays or only weekends. Non-matching days are dropped, so a weekend-only filter
+// becomes a list of single-day ranges — the sample builders iterate each range's days, so they need no change.
+export function spanToRangesDow(s: DateSpan, dow: Dow = "all"): Range[] {
+  const base = spanToRanges(s);
+  if (dow === "all") return base;
+  const out: Range[] = [];
+  for (const [m, a, b] of base)
+    for (let d = a; d <= b; d++) {
+      const wd = new Date(2026, m, d).getDay(); // 0 Sun … 6 Sat
+      const weekend = wd === 0 || wd === 6;
+      if (dow === "weekend" ? weekend : !weekend) out.push([m, d, d]);
+    }
+  return out;
+}
+
 // The same number of days, ending the day before the span starts. Null when that would reach back before the data.
 export function previousSpan(s: DateSpan): DateSpan | null {
   if (!s.from || !s.to) return null;
@@ -66,10 +81,10 @@ export type Overview = {
 };
 
 // `pool` is the outlets the filters let through, as positions in OUTLETS.
-export function buildOverview(span: DateSpan, pool: number[]): Overview {
-  const ranges = spanToRanges(span);
+export function buildOverview(span: DateSpan, pool: number[], dow: Dow = "all"): Overview {
+  const ranges = spanToRangesDow(span, dow);
   const prevSpan = previousSpan(span);
-  const prev = prevSpan ? spanToRanges(prevSpan) : [];
+  const prev = prevSpan ? spanToRangesDow(prevSpan, dow) : [];
   const hasPrev = prev.length > 0;
   const names = pool.map((o) => OUTLETS[o].name);
 
@@ -143,11 +158,11 @@ const spanDaysOf = (ranges: Range[]) => ranges.reduce((s, [, a, b]) => s + (b - 
 // One figure for each outlet, for every outlet and not only those the filters let through, so the map can draw them all.
 export type OutletMetric = { o: number; name: string; open: boolean; sales: number; short: number; shortPct: number; labour: number; treeams: number };
 const metricCache = new Map<string, OutletMetric[]>();
-export function outletMetrics(span: DateSpan): OutletMetric[] {
-  const key = span.from + "|" + span.to;
+export function outletMetrics(span: DateSpan, dow: Dow = "all"): OutletMetric[] {
+  const key = span.from + "|" + span.to + "|" + dow;
   const hit = metricCache.get(key);
   if (hit) return hit;
-  const ranges = spanToRanges(span);
+  const ranges = spanToRangesDow(span, dow);
   const shortBy = new Map<number, number>();
   for (const c of buildGrid(ranges).cells) shortBy.set(c.o, (shortBy.get(c.o) ?? 0) + c.short);
   const lg = labourGrid(ranges);
