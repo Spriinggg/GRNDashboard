@@ -133,36 +133,61 @@ function ingestCountFlat(store: Store, R: Row[], hr: number): string[] {
 }
 
 export function ingestMovement(store: Store, R: Row[]): string[] {
-  // Build each outlet-day's movement fresh from this file's rows, then replace the day's mv.
-  // Re-uploading the same file then gives the same result instead of doubling in/out and events.
+  // Columns are found by name on the header row, so both the raw Codemax export (outlet in "Storage") and a cleaned
+  // export with its own order ("Outlet", one "Inventory UOM", ISO dates) read the same. Each outlet-day is built fresh
+  // and then replaces the day's mv, so re-uploading the same file does not double the in/out numbers or the events.
+  const hr = R.findIndex((row) => {
+    const c = (row || []).map(S);
+    return c.includes('Item Code') && (c.includes('Qty IN') || c.includes('Movement Date'));
+  });
+  if (hr < 0) return [];
+  const H = (R[hr] || []).map(S);
+  const find = (...names: string[]) => { for (const n of names) { const i = H.indexOf(n); if (i >= 0) return i; } return -1; };
+  const cDate = find('Movement Date', 'Date');
+  const cOutlet = find('Outlet', 'Storage', 'Branch Name');
+  const cCode = find('Item Code');
+  const cName = find('Item Name', 'Description');
+  const cIn = find('Qty IN');
+  const cOut = find('Qty OUT');
+  const cCost = find('Inventory Cost');
+  const cInU = find('IN UOM');
+  const cOutU = find('OUT UOM');
+  const cInvU = find('Inventory UOM');
+  const cRem = find('Remarks');
+  if (cCode < 0 || cOutlet < 0 || cDate < 0 || cIn < 0 || cOut < 0) return [];
   const fresh = new Map<string, { disp: unknown; date: string; mv: Record<string, Mv> }>();
-  for (let i = 1; i < R.length; i++) {
+  for (let i = hr + 1; i < R.length; i++) {
     const row = R[i];
     if (!row) continue;
-    const code = S(row[1]);
+    const code = S(row[cCode]);
     if (!code.startsWith('USRW')) continue;
-    const date = dateOf(row[0]);
-    const key = norm(row[4]) + '|' + date;
+    const date = cellDate(row[cDate]);
+    const outlet = row[cOutlet];
+    if (!date || !S(outlet)) continue;
+    const key = norm(outlet) + '|' + date;
     let f = fresh.get(key);
-    if (!f) { f = { disp: row[4], date, mv: {} }; fresh.set(key, f); }
-    const m = f.mv[code] || (f.mv[code] = { code, name: titl(row[2]), in: 0, outPos: 0, cost: 0, events: [] });
-    const qin = num(row[9]), qout = num(row[11]), rem = S(row[14]);
+    if (!f) { f = { disp: outlet, date, mv: {} }; fresh.set(key, f); }
+    const m = f.mv[code] || (f.mv[code] = { code, name: titl(row[cName]), in: 0, outPos: 0, cost: 0, events: [] });
+    const qin = num(row[cIn]), qout = num(row[cOut]), rem = cRem >= 0 ? S(row[cRem]) : '';
     m.in += qin;
-    if (!m.cost) { const c = num(row[7]); if (c > 0) m.cost = c; }
+    if (!m.cost && cCost >= 0) { const c = num(row[cCost]); if (c > 0) m.cost = c; }
     if (rem.startsWith('(POS ADJUSTMENT)')) m.outPos += qout;
-    else m.events.push({ t: timeOf(row[0]), in: qin, out: qout, r: rem, u: qin > 0 ? S(row[10]) : S(row[12]) });
+    else {
+      const uom = qin > 0 ? cInU : cOutU;
+      const u = uom >= 0 ? S(row[uom]) : cInvU >= 0 ? S(row[cInvU]) : '';
+      m.events.push({ t: timeOf(row[cDate]), in: qin, out: qout, r: rem, u });
+    }
   }
   const keys: string[] = [];
   for (const [key, f] of fresh) {
-    const d = ensure(store, key, f.disp, f.date);
-    d.mv = f.mv; // replace, so a re-upload does not stack on top of the old numbers
+    ensure(store, key, f.disp, f.date).mv = f.mv; // replace, so a re-upload does not stack on top of the old numbers
     keys.push(key);
   }
   return keys;
 }
 
-// A sales row's business date: an Excel serial, an ISO yyyy-mm-dd(…) string, or a dd/mm/yyyy string.
-function salesDate(v: unknown): string {
+// A date cell as dd/mm/yyyy: an Excel serial, an ISO yyyy-mm-dd(…) string, or already a dd/mm/yyyy string.
+function cellDate(v: unknown): string {
   if (typeof v === 'number') return dateOf(v);
   const s = S(v);
   let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -187,7 +212,7 @@ export function ingestSales(store: Store, R: Row[]): string[] {
     if (mi) { item = { p: mi[1], n: mi[2].trim() }; continue; }
     if (S(r[2]) === 'Subtotal') { item = null; continue; }
     if (!item || !outlet || unsafe(outlet)) continue;
-    const date = salesDate(r[2]);
+    const date = cellDate(r[2]);
     if (!date) continue;
     const key = norm(outlet) + '|' + date;
     let acc = by.get(key);
