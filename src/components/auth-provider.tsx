@@ -6,8 +6,12 @@ import Image from "next/image";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useIdleLogout } from "@/hooks/use-idle-logout";
 import { supabase } from "@/lib/supabase";
 import type { Role } from "@/lib/types";
+
+// Set just before an automatic sign-out, so the sign-in page can say why.
+const IDLE_FLAG = "signedOutReason";
 
 type AuthCtx = {
   /** True when Supabase is configured, so a sign-in is required. */
@@ -83,6 +87,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  // Shared-device safeguard: sign out after 15 minutes with no activity, and tell the sign-in page why.
+  const idleSignOut = useCallback(() => {
+    try {
+      sessionStorage.setItem(IDLE_FLAG, "idle");
+    } catch {
+      /* storage blocked: still sign out, just without the notice */
+    }
+    void signOut();
+  }, [signOut]);
+  useIdleLogout(!!(supabase && session), idleSignOut);
+
   const value = useMemo<AuthCtx>(() => {
     if (!supabase) return LOCAL;
     const u = session?.user;
@@ -104,6 +119,19 @@ function SignIn() {
   const [show, setShow] = useState(false);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+
+  // Explain an automatic sign-out once, then forget it.
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(IDLE_FLAG) === "idle") {
+        setNotice("You were signed out after 15 minutes of inactivity.");
+        sessionStorage.removeItem(IDLE_FLAG);
+      }
+    } catch {
+      /* storage blocked */
+    }
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -138,6 +166,11 @@ function SignIn() {
           <h1 className="font-display text-xl font-bold">US Pizza · Food Control</h1>
           <p className="text-sm text-muted-foreground">{mode === "in" ? "Sign in to view the dashboard" : "Create an account to get access"}</p>
         </div>
+        {notice ? (
+          <p role="status" className="rounded-lg bg-muted px-3 py-2 text-center text-sm text-muted-foreground">
+            {notice}
+          </p>
+        ) : null}
         {mode === "up" ? (
           <label className="block space-y-1 text-sm font-medium">
             Name
