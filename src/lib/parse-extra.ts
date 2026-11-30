@@ -19,7 +19,9 @@ export function ingestAppOrders(store: Store, R: Row[]): string[] {
   const ci = (n: string) => H.findIndex((x) => x.toLowerCase() === n.toLowerCase());
   const cOut = ci('Outlet Name'), cSub = ci('Subtotal (RM)'), cGrand = ci('Grand Total (RM)'), cPay = ci('Payment Status'), cDate = ci('Order Date');
   if (cOut < 0 || cDate < 0) return [];
-  const keys = new Set<string>();
+  // Sum this file's app orders per outlet-day fresh, then replace the day's app figures.
+  // Re-uploading the same file then gives the same totals instead of doubling them.
+  const fresh = new Map<string, { disp: string; date: string; app: number; orders: number }>();
   for (let i = hi + 1; i < R.length; i++) {
     const row = R[i];
     if (!row) continue;
@@ -37,13 +39,20 @@ export function ingestAppOrders(store: Store, R: Row[]): string[] {
     if (!outlet) continue;
     const disp = outlet.replace(/us pizza\s*-?\s*/i, '').trim() || outlet;
     const key = norm(outlet) + '|' + date;
-    const d = ensure(store, key, disp, date);
-    keys.add(key);
-    const ch = (d.channels = d.channels || {});
-    ch.app = (ch.app || 0) + (cSub >= 0 ? num(row[cSub]) : num(row[cGrand]));
-    ch.appOrders = (ch.appOrders || 0) + 1;
+    let f = fresh.get(key);
+    if (!f) { f = { disp, date, app: 0, orders: 0 }; fresh.set(key, f); }
+    f.app += cSub >= 0 ? num(row[cSub]) : num(row[cGrand]);
+    f.orders += 1;
   }
-  return [...keys];
+  const keys: string[] = [];
+  for (const [key, f] of fresh) {
+    const d = ensure(store, key, f.disp, f.date);
+    const ch = (d.channels = d.channels || {});
+    ch.app = f.app;          // replace, not add on top of a previous upload
+    ch.appOrders = f.orders;
+    keys.push(key);
+  }
+  return keys;
 }
 
 /* ---------- Treeams checklist compliance ---------- */
@@ -52,6 +61,9 @@ const clShort = (n: string) =>
 
 // Mutates the checklist; returns true when any row was read.
 export function ingestChecklist(cl: Checklist, R: Row[]): boolean {
+  // Read this file into a fresh tally, then replace the outlet/section entries it covers.
+  // Re-uploading the same file then gives the same counts instead of doubling done/exp.
+  const fresh: Checklist = {};
   let o: string | null = null;
   let cols: number[] = [];
   let any = false;
@@ -68,7 +80,7 @@ export function ingestChecklist(cl: Checklist, R: Row[]): boolean {
     if (o && a && !unsafe(o)) {
       const s = clShort(a);
       if (unsafe(s)) continue;
-      const ob = (cl[o] = cl[o] || {});
+      const ob = (fresh[o] = fresh[o] || {});
       const e = (ob[s] = ob[s] || { done: 0, exp: 0 });
       for (const c of cols) {
         const comp = num(row[c]), exp = num(row[c + 3]);
@@ -79,6 +91,11 @@ export function ingestChecklist(cl: Checklist, R: Row[]): boolean {
         }
       }
     }
+  }
+  for (const outlet of Object.keys(fresh)) {
+    if (unsafe(outlet)) continue;
+    const ob = (cl[outlet] = cl[outlet] || {});
+    for (const sec of Object.keys(fresh[outlet])) ob[sec] = fresh[outlet][sec];
   }
   return any;
 }
