@@ -20,7 +20,8 @@ import { useTableView } from "@/hooks/use-table-view";
 import { dKey, fmtD, outletsOf, toIsoDate } from "@/lib/calc";
 import { confirmDialog } from "@/lib/notify";
 import { CHANNELS } from "@/lib/channel-mock";
-import { NO_SPAN, fromIso, inSpan, isOpen, spanText, type DateSpan } from "@/lib/date-span";
+import { NO_SPAN, dowText, fromIso, inFilter, isOpen, spanText, toIso, type DateSpan, type Dow } from "@/lib/date-span";
+import type { DatePreset } from "@/components/date-range-filter";
 import type { Day, Kind } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -123,6 +124,7 @@ export default function Upload() {
   const [q, setQ] = useState("");
   const [show, setShow] = useState("all");
   const [span, setSpan] = useState<DateSpan>(NO_SPAN);
+  const [dow, setDow] = useState<Dow>("all");
   // The table lists every saved day, so every saved day is loaded here.
   useEffect(() => {
     void ensureRange(NO_SPAN);
@@ -147,21 +149,28 @@ export default function Upload() {
   );
 
   const needle = q.trim().toLowerCase();
-  const filtered = rows.filter((r) => (show === "all" || (show === "ok" ? r.complete : !r.complete)) && inSpan(r.iso, span) && (!needle || (r.outlet + " " + fmtD(r.date) + " " + r.date).toLowerCase().includes(needle)));
+  const filtered = rows.filter((r) => (show === "all" || (show === "ok" ? r.complete : !r.complete)) && inFilter(r.iso, span, dow) && (!needle || (r.outlet + " " + fmtD(r.date) + " " + r.date).toLowerCase().includes(needle)));
   const missing = rows.filter((r) => !r.complete).length;
   const view = useTableView(filtered, {
     pageSize: 10,
-    resetKey: `${q}|${show}|${span.from}|${span.to}`,
+    resetKey: `${q}|${show}|${span.from}|${span.to}|${dow}`,
     sorts: { date: (r) => dKey(r.date), outlet: (r) => r.outlet, sales: (r) => Number(r.sales), channels: (r) => Number(r.channels), count: (r) => Number(r.count), movement: (r) => Number(r.movement), grn: (r) => Number(r.grn), items: (r) => r.items, at: (r) => r.at },
   });
   const isos = rows.map((r) => r.iso).filter(Boolean).sort();
   const min = bounds ? fromIso(bounds.min) : isos.length ? fromIso(isos[0]) : new Date(2026, 0, 1);
   const max = bounds ? fromIso(bounds.max) : isos.length ? fromIso(isos[isos.length - 1]) : new Date(2026, 11, 31);
-  const narrowed = q !== "" || show !== "all" || !isOpen(span);
+  const isoMax = toIso(max);
+  const presets: DatePreset[] = [
+    { key: "all", label: "All", span: NO_SPAN },
+    { key: "latest", label: "Latest day", span: { from: isoMax, to: isoMax } },
+    { key: "d7", label: "Last 7 days", span: { from: toIso(new Date(max.getFullYear(), max.getMonth(), max.getDate() - 6)), to: isoMax } },
+  ];
+  const narrowed = q !== "" || show !== "all" || !isOpen(span) || dow !== "all";
   const clearFilters = () => {
     setQ("");
     setShow("all");
     setSpan(NO_SPAN);
+    setDow("all");
   };
 
   // What is loaded for each source, worked out from the saved days.
@@ -234,6 +243,7 @@ export default function Upload() {
           active={[
             ...(show !== "all" ? [{ key: "show", label: `Days: ${SHOW_LABEL[show]}`, onClear: () => setShow("all") }] : []),
             ...(!isOpen(span) ? [{ key: "span", label: `Dates: ${spanText(span)}`, onClear: () => setSpan(NO_SPAN) }] : []),
+            ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
             ...(q ? [{ key: "q", label: `Search: “${q}”`, onClear: () => setQ("") }] : []),
           ]}
           onClearAll={clearFilters}
@@ -250,7 +260,7 @@ export default function Upload() {
               { value: "ok", label: "Complete", meta: String(rows.length - missing) },
             ]}
           />
-          <DateRangeFilter label="Dates" value={span} onChange={setSpan} min={min} max={max} />
+          <DateRangeFilter label="Dates" value={span} onChange={setSpan} min={min} max={max} dow={dow} onDowChange={setDow} presets={presets} />
         </FilterBar>
 
         <Card className="gap-0 p-0 shadow-sm">

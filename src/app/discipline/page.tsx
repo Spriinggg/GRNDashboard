@@ -22,7 +22,8 @@ import { useTableView } from "@/hooks/use-table-view";
 import { RM, dKey, fmtD, fmtS, norm, signTone } from "@/lib/calc";
 import { dayRows } from "@/lib/checks";
 import type { DayRow } from "@/lib/checks";
-import { NO_SPAN, fromIso, inSpan, isOpen, spanText, type DateSpan } from "@/lib/date-span";
+import { NO_SPAN, dowText, fromIso, inFilter, isOpen, spanText, toIso, type DateSpan, type Dow } from "@/lib/date-span";
+import type { DatePreset } from "@/components/date-range-filter";
 import { outletLocations } from "@/lib/outlet-locations";
 import type { MapPin } from "@/lib/outlet-pins";
 import { cn } from "@/lib/utils";
@@ -35,6 +36,7 @@ export default function Discipline() {
   const [query, setQuery] = useState("");
   const [show, setShow] = useState("all");
   const [span, setSpan] = useState<DateSpan>(NO_SPAN);
+  const [dow, setDow] = useState<Dow>("all");
   // Days older than the first month load when their dates are asked for. With no dates chosen every saved day is wanted.
   useEffect(() => {
     void ensureRange(span);
@@ -50,7 +52,7 @@ export default function Discipline() {
   const q = query.trim().toLowerCase();
 
   // The figures and the map count the outlet and dates chosen, whatever the Checks filter is.
-  const scoped = rows.filter((r) => inSpan(r.iso, span) && (!pickedKey || r.ok === pickedKey));
+  const scoped = rows.filter((r) => inFilter(r.iso, span, dow) && (!pickedKey || r.ok === pickedKey));
   const done = (r: DayRow, k: CheckKey) => (k === "count" ? r.counted : k === "grn" ? r.grn : r.ded);
   const filtered = scoped.filter((r) => (show === "all" || (show === "ok" ? r.complete : !r.complete)) && (!gap || !done(r, gap)) && (!day || r.iso === day) && (!q || (r.outlet + " " + fmtD(r.date) + " " + r.date).toLowerCase().includes(q)));
 
@@ -90,14 +92,14 @@ export default function Discipline() {
   // An outlet with no data, or with no pin found yet, is not drawn.
   const pins: MapPin[] = outletLocations.flatMap((l) => {
     if (l.lat === null || l.lng === null || rows.every((r) => r.ok !== norm(l.name))) return [];
-    const mine = rows.filter((r) => r.ok === norm(l.name) && inSpan(r.iso, span));
+    const mine = rows.filter((r) => r.ok === norm(l.name) && inFilter(r.iso, span, dow));
     const miss = mine.filter((r) => !r.complete).length;
     const words = `${miss} of ${mine.length} days with a missing check`;
     return [{ name: l.name, lat: l.lat, lng: l.lng, region: l.region, value: String(miss), hot: miss > 0, empty: false, title: `${l.name}: ${words}`, tip: `${l.name} · ${words}` }];
   });
 
   const view = useTableView(filtered, {
-    resetKey: `${show}|${q}|${span.from}|${span.to}|${picked}|${gap}|${day}`,
+    resetKey: `${show}|${q}|${span.from}|${span.to}|${dow}|${picked}|${gap}|${day}`,
     sorts: { outlet: (r) => r.outlet, date: (r) => dKey(r.date), count: (r) => Number(r.counted), grn: (r) => Number(r.grn), ded: (r) => Number(r.ded), variance: (r) => r.total },
   });
 
@@ -105,10 +107,17 @@ export default function Discipline() {
   // The calendar reaches every saved day, not only the ones loaded so far.
   const min = bounds ? fromIso(bounds.min) : dates.length ? fromIso(dates[0]) : new Date(2026, 0, 1);
   const max = bounds ? fromIso(bounds.max) : dates.length ? fromIso(dates[dates.length - 1]) : new Date(2026, 11, 31);
-  const narrowed = show !== "all" || !isOpen(span) || picked !== "all" || q !== "" || gap !== "" || day !== "";
+  const isoMax = toIso(max);
+  const presets: DatePreset[] = [
+    { key: "all", label: "All", span: NO_SPAN },
+    { key: "latest", label: "Latest day", span: { from: isoMax, to: isoMax } },
+    { key: "d7", label: "Last 7 days", span: { from: toIso(new Date(max.getFullYear(), max.getMonth(), max.getDate() - 6)), to: isoMax } },
+  ];
+  const narrowed = show !== "all" || !isOpen(span) || dow !== "all" || picked !== "all" || q !== "" || gap !== "" || day !== "";
   const clearAll = () => {
     setShow("all");
     setSpan(NO_SPAN);
+    setDow("all");
     setPicked("all");
     setQuery("");
     setGap("");
@@ -231,12 +240,13 @@ export default function Discipline() {
               { value: "ok", label: "Complete", meta: String(scoped.length - missingDays) },
             ]}
           />
-          <DateRangeFilter label="Days" value={span} onChange={setSpan} min={min} max={max} />
+          <DateRangeFilter label="Days" value={span} onChange={setSpan} min={min} max={max} dow={dow} onDowChange={setDow} presets={presets} />
         </div>
-        {show !== "all" || !isOpen(span) || picked !== "all" || gap !== "" || day !== "" ? (
+        {show !== "all" || !isOpen(span) || dow !== "all" || picked !== "all" || gap !== "" || day !== "" ? (
           <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
             {show !== "all" ? <Chip label={`Checks: ${SHOW_LABEL[show]}`} onClear={() => setShow("all")} /> : null}
             {!isOpen(span) ? <Chip label={`Days: ${spanText(span)}`} onClear={() => setSpan(NO_SPAN)} /> : null}
+            {dow !== "all" ? <Chip label={dowText(dow)} onClear={() => setDow("all")} /> : null}
             {picked !== "all" ? <Chip label={`Outlet: ${picked}`} onClear={() => setPicked("all")} /> : null}
             {gap ? <Chip label={`Missing: ${CHECK_LABEL[gap]}`} onClear={() => setGap("")} /> : null}
             {day ? <Chip label={`Day: ${dayList.find((d) => d.iso === day)?.label ?? day}`} onClear={() => setDay("")} /> : null}
