@@ -85,7 +85,7 @@ export function ComplianceTrend({ data, label }: { data: DayPoint[]; label: stri
                 <div style={box} className="min-w-52 px-3 py-2.5 shadow-sm">
                   <p className="mb-1 font-semibold">{d.label} <span className="font-normal text-muted-foreground">{d.sub}</span></p>
                   {line("Tasks done", `${d.pct.toFixed(1)}%`)}
-                  {line("Checklists not started", String(d.notStarted))}
+                  {line("Checklists not done", String(d.notStarted))}
                 </div>
               );
             }}
@@ -119,7 +119,7 @@ export function WeekdayBars({ data, label }: { data: WeekdayPoint[]; label: stri
                 <div style={box} className="min-w-48 px-3 py-2.5 shadow-sm">
                   <p className="mb-1 font-semibold">{d.label}</p>
                   {line("Tasks done", `${d.pct.toFixed(1)}%`)}
-                  {line("Checklists not started", String(d.notStarted))}
+                  {line("Checklists not done", String(d.notStarted))}
                 </div>
               );
             }}
@@ -191,7 +191,7 @@ export function HeatGrid({ rows, days, selectedKey, onPick, nameHead, label }: {
         {at && h ? (
           <>
             <b className="font-semibold text-foreground">{at.row.name}</b>, {days[at.day].label} {days[at.day].sub}: <b className="font-semibold text-foreground tabular-nums">{Math.round(h.pct)}%</b> of tasks done ({h.done} of {h.exp})
-            {h.notStarted ? `, ${h.notStarted} ${h.notStarted === 1 ? "checklist" : "checklists"} not started` : ""}
+            {h.notStarted ? `, ${h.notStarted} ${h.notStarted === 1 ? "checklist" : "checklists"} not done` : ""}
             {h.late ? `, ${h.late} done late` : ""}
           </>
         ) : at ? (

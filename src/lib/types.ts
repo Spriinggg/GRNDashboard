@@ -28,7 +28,11 @@ export type Day = {
   upAt?: string;
   upBy?: string;
 };
-export type Checklist = Record<string, Record<string, { done: number; exp: number }>>;
+// One checklist on one day, as the Treeams report marks it: Open, In Progress, Completed or Closed.
+export type ChecklistStatus = 'O' | 'P' | 'C' | 'X';
+// `days` is keyed by YYYY-MM-DD. `done` and `exp` are always worked out from it: done is the Completed days, exp every marked day.
+export type ChecklistEntry = { done: number; exp: number; days?: Record<string, ChecklistStatus> };
+export type Checklist = Record<string, Record<string, ChecklistEntry>>;
 export type Role = 'admin' | 'user';
 export type DeleteRequest = { id: string; dataset_id: string; outlet?: string; date?: string; requester_email?: string };
 export type GrnCheckItem = GrnItem & { status: 'miss' | 'exact' | 'diff'; inq?: number; inuom?: string };
