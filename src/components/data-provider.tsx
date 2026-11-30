@@ -20,6 +20,9 @@ import type { DialogItem } from "@/lib/notify";
 // Where a file is up to while it is read and saved, so the page can show it is working.
 export type UploadProgress = { done: number; total: number; name: string; stage: "reading" | "saving" };
 const UPLOAD_TOAST = "upload";
+// A file bigger than this is refused before parsing. A single outlet-day export is well under a megabyte; a whole-network,
+// multi-week dump can be tens of MB, which freezes the tab while the browser reads it. Export one outlet at a time instead.
+const MAX_FILE_BYTES = 15 * 1024 * 1024;
 // The app starts with the latest week of days, the latest day of every outlet, and an index (id, outlet, date) of everything
 // saved. Older days are fetched when a page asks for their dates, so opening the app does not pull every day ever uploaded.
 const WINDOW_DAYS = 7;
@@ -323,6 +326,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           toast.loading(`Reading file ${i + 1} of ${total}`, { id: UPLOAD_TOAST, description: f.name });
           await new Promise((r) => setTimeout(r, 0));
           const mine: string[] = [];
+          if (f.size > MAX_FILE_BYTES) {
+            failed.push({ name: f.name, detail: `This file is ${Math.round(f.size / 1048576)} MB, too large to read in the browser. It looks like a whole-network export — please upload one outlet (or a shorter period) at a time.` });
+            continue;
+          }
           try {
             if (/\.pdf$/i.test(f.name)) {
               const key = ingestGrn(draft, await parseGrnPdf(await f.arrayBuffer()));

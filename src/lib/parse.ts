@@ -161,43 +161,47 @@ export function ingestMovement(store: Store, R: Row[]): string[] {
   return keys;
 }
 
+// A sales row's business date: an Excel serial, an ISO yyyy-mm-dd(…) string, or a dd/mm/yyyy string.
+function salesDate(v: unknown): string {
+  if (typeof v === 'number') return dateOf(v);
+  const s = S(v);
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  m = s.match(/^(\d{2}\/\d{2}\/\d{4})/);
+  if (m) return m[1];
+  return '';
+}
+
 export function ingestSales(store: Store, R: Row[]): string[] {
-  let date = '';
-  for (const row of R.slice(0, 8)) {
-    const j = (row || []).map(S).join(' ');
-    const m = j.match(/Business Date equal to (\d{2}\/\d{2}\/\d{4})/);
-    if (m) { date = m[1]; break; }
-  }
+  // Net sales, pizzas and units for each outlet and day. The day is read from each item's own date rows, so a file that
+  // spans several days (or several outlets) splits correctly; the per-item "Subtotal" rows are skipped, not added again.
   let outlet: string | null = null;
   let item: { p: string; n: string } | null = null;
-  const by: Record<string, { pizzas: number; units: number; net: number }> = Object.create(null);
+  type Acc = { disp: string; date: string; s: { pizzas: number; units: number; net: number } };
+  const by = new Map<string, Acc>();
   for (const r of R) {
-    const c0 = S(r[0]), c1 = S(r[1]), c2 = S(r[2]);
+    const c0 = S(r[0]), c1 = S(r[1]);
     const mo = c0.match(/^Outlet:\s*(\S+)-(.*)/);
     const mi = c1.match(/^Item:\s*([A-Z0-9]+)-(.*)/);
-    if (mo) outlet = mo[2].trim();
-    else if (mi) item = { p: mi[1], n: mi[2].trim() };
-    else if (c2 === 'Subtotal' && item) {
-      const o = outlet as string;
-      if (unsafe(o)) {
-        item = null;
-        continue;
-      }
-      by[o] = by[o] || { pizzas: 0, units: 0, net: 0 };
-      const q = num(r[8]);
-      by[o].net += num(r[5]);
-      if (item.p.startsWith('ZA')) {
-        by[o].units += q;
-        if (/personal|regular|large/i.test(item.n)) by[o].pizzas += q;
-      }
-      item = null;
+    if (mo) { outlet = mo[2].trim(); continue; }
+    if (mi) { item = { p: mi[1], n: mi[2].trim() }; continue; }
+    if (S(r[2]) === 'Subtotal') { item = null; continue; }
+    if (!item || !outlet || unsafe(outlet)) continue;
+    const date = salesDate(r[2]);
+    if (!date) continue;
+    const key = norm(outlet) + '|' + date;
+    let acc = by.get(key);
+    if (!acc) { acc = { disp: outlet, date, s: { pizzas: 0, units: 0, net: 0 } }; by.set(key, acc); }
+    const q = num(r[8]);
+    acc.s.net += num(r[5]);
+    if (item.p.startsWith('ZA')) {
+      acc.s.units += q;
+      if (/personal|regular|large/i.test(item.n)) acc.s.pizzas += q;
     }
   }
   const keys: string[] = [];
-  for (const o of Object.keys(by)) {
-    if (!date) continue;
-    const key = norm(o) + '|' + date;
-    ensure(store, key, o, date).sales = by[o];
+  for (const [key, acc] of by) {
+    ensure(store, key, acc.disp, acc.date).sales = acc.s; // replace the day's sales, so a re-upload does not double
     keys.push(key);
   }
   return keys;
