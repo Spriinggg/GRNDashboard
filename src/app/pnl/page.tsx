@@ -1,5 +1,7 @@
 "use client";
+import { withSalesVersion } from "@/components/with-sales-version";
 
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { fmtDelta, fmtFull } from "@/components/drill-chart";
@@ -41,7 +43,7 @@ const BASIS_OPTIONS: { value: Basis; label: string }[] = [
   { value: "used", label: BASIS_LABEL.used },
 ];
 
-export default function ProfitAndLoss() {
+function ProfitAndLoss() {
   const [period, setPeriod] = useState<PeriodKey>("mtd");
   const [region, setRegion] = useState<"all" | Region>("all");
   const [q, setQ] = useState("");
@@ -64,6 +66,8 @@ export default function ProfitAndLoss() {
   const prevMargin = prev ? marginOf(prev, basis) * 100 : null;
   const gp = grossOf(p, basis);
   const cost = costOf(p, basis);
+  // No cost of food yet (the GRN and the stock count are not read here), so there is no gross profit or margin to show.
+  const foodKnown = costOf(view.total, basis) > 0;
   const rowMargin = (r: OutletPnl) => marginOf(r.p, basis) * 100;
   const flagged = (r: OutletPnl) => rowMargin(r) <= netMargin - FLAG_POINTS;
 
@@ -132,7 +136,7 @@ export default function ProfitAndLoss() {
         subtitle={
           <>
             What the sales leave after platform fees and the cost of food.{" "}
-            <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span>
+            {SHOW_SAMPLE ? <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span> : null}
           </>
         }
       />
@@ -153,7 +157,7 @@ export default function ProfitAndLoss() {
               <li aria-current="page" className="font-semibold">{outlet}</li>
             </ol>
           </nav>
-          {rank ? <p className="text-sm text-muted-foreground">Number {rank.i} of {rank.n} outlets by gross profit. Margin {margin.toFixed(1)}%, the network {netMargin.toFixed(1)}%.</p> : null}
+          {rank && foodKnown ? <p className="text-sm text-muted-foreground">Number {rank.i} of {rank.n} outlets by gross profit. Margin {margin.toFixed(1)}%, the network {netMargin.toFixed(1)}%.</p> : null}
         </div>
       ) : null}
 
@@ -181,8 +185,12 @@ export default function ProfitAndLoss() {
           kpis={[
             { key: "sales", count: fmtFull("sales", p.sales), label: `net sales${salesDelta !== null ? ` · ${fmtDelta(salesDelta)} vs ${pd.prevLabel}` : ""}`, note: `Net sales of ${scopeName}, ${pd.label}.` },
             { key: "fees", count: fmtFull("sales", p.fees.total), label: `platform fees · ${pc(p.fees.total, p.sales)} of net sales`, note: "Commission, advertising, service fees, payment gateway and adjustments on the delivery platforms and the app." },
-            { key: "cost", count: fmtFull("sales", cost), label: `cost of food · ${pc(cost, p.sales)} of net sales`, note: `${BASIS_LABEL[basis]}. Change the basis in the filters.` },
-            { key: "gp", count: fmtFull("sales", gp), label: `gross profit · margin ${margin.toFixed(1)}%${pointsDelta !== null ? ` (${pointsDelta >= 0 ? "+" : "−"}${Math.abs(pointsDelta).toFixed(1)} points)` : ""}`, note: "Net sales less platform fees less the cost of food. Labour, rent and other costs are not in it yet.", tone: pointsDelta !== null && pointsDelta < -2 ? "danger" : undefined },
+            foodKnown
+              ? { key: "cost", count: fmtFull("sales", cost), label: `cost of food · ${pc(cost, p.sales)} of net sales`, note: `${BASIS_LABEL[basis]}. Change the basis in the filters.` }
+              : { key: "cost", count: "–", label: "cost of food · not read yet", note: "The GRN and the stock count are not read on this page yet." },
+            !foodKnown
+              ? { key: "gp", count: "–", label: "gross profit · waiting for cost of food", note: "Shown once the cost of food is read. Until then net sales less platform fees is not a profit." }
+              : { key: "gp", count: fmtFull("sales", gp), label: `gross profit · margin ${margin.toFixed(1)}%${pointsDelta !== null ? ` (${pointsDelta >= 0 ? "+" : "−"}${Math.abs(pointsDelta).toFixed(1)} points)` : ""}`, note: "Net sales less platform fees less the cost of food. Labour, rent and other costs are not in it yet.", tone: pointsDelta !== null && pointsDelta < -2 ? "danger" : undefined },
           ]}
         />
       </section>
@@ -194,26 +202,38 @@ export default function ProfitAndLoss() {
               <h2 className="text-base font-semibold">Profit and loss statement</h2>
               <p className="text-xs text-muted-foreground">{scopeName[0].toUpperCase() + scopeName.slice(1)}, {pd.label}. Open net sales, platform fees or the cost of food to see what they are made of.</p>
             </div>
-            <PnlStatement p={p} prev={prev} basis={basis} />
+            <PnlStatement p={p} prev={prev} basis={basis} foodKnown={foodKnown} />
           </div>
           <div className="flex min-w-0 flex-col gap-3 p-6 lg:col-span-5">
             <div>
               <h2 className="text-base font-semibold">Where the sales go</h2>
-              <p className="text-xs text-muted-foreground">In ringgit. From net sales down through fees and the cost of food to gross profit.</p>
+              <p className="text-xs text-muted-foreground">{foodKnown ? "In ringgit. From net sales down through fees and the cost of food to gross profit." : "In ringgit. From net sales down through platform fees. The cost of food and gross profit are added once the GRN and stock count are read."}</p>
             </div>
             <Waterfall
-              label={`Net sales ${fmtFull("sales", p.sales)}, platform fees ${fmtFull("sales", p.fees.total)}, cost of food ${fmtFull("sales", cost)}, gross profit ${fmtFull("sales", gp)}.`}
-              steps={[
-                { name: "Net sales", amount: p.sales, kind: "start", fill: "var(--muted-foreground)", opacity: 0.7 },
-                { name: "Platform fees", amount: p.fees.total, kind: "less", fill: "var(--primary)", opacity: 0.55 },
-                { name: "Cost of food", amount: cost, kind: "less", fill: "var(--primary)", opacity: 1 },
-                { name: "Gross profit", amount: gp, kind: "end", fill: "var(--foreground)", opacity: 0.75 },
-              ]}
+              label={foodKnown ? `Net sales ${fmtFull("sales", p.sales)}, platform fees ${fmtFull("sales", p.fees.total)}, cost of food ${fmtFull("sales", cost)}, gross profit ${fmtFull("sales", gp)}.` : `Net sales ${fmtFull("sales", p.sales)}, platform fees ${fmtFull("sales", p.fees.total)}, net revenue after fees ${fmtFull("sales", p.sales - p.fees.total)}.`}
+              steps={foodKnown
+                ? [
+                    { name: "Net sales", amount: p.sales, kind: "start", fill: "var(--muted-foreground)", opacity: 0.7 },
+                    { name: "Platform fees", amount: p.fees.total, kind: "less", fill: "var(--primary)", opacity: 0.55 },
+                    { name: "Cost of food", amount: cost, kind: "less", fill: "var(--primary)", opacity: 1 },
+                    { name: "Gross profit", amount: gp, kind: "end", fill: "var(--foreground)", opacity: 0.75 },
+                  ]
+                : [
+                    { name: "Net sales", amount: p.sales, kind: "start", fill: "var(--muted-foreground)", opacity: 0.7 },
+                    { name: "Platform fees", amount: p.fees.total, kind: "less", fill: "var(--primary)", opacity: 0.55 },
+                    { name: "Net revenue after fees", amount: p.sales - p.fees.total, kind: "end", fill: "var(--foreground)", opacity: 0.75 },
+                  ]}
             />
           </div>
         </section>
       </Card>
 
+      {!foodKnown ? (
+        <Card className="gap-1 p-6 shadow-sm">
+          <h2 className="text-base font-semibold">Gross profit and food cost</h2>
+          <p className="text-sm text-muted-foreground">Not shown yet. Gross profit, its trend, and purchases against food used need the GRN and the stock count, and this page does not read them yet. The sales and platform fees above are real.</p>
+        </Card>
+      ) : (
       <Card className="gap-0 p-0 shadow-sm">
         <section aria-label="Trend and purchases" className="grid lg:grid-cols-12">
           <div className="flex min-w-0 flex-col gap-3 border-b p-6 lg:col-span-6 lg:border-r lg:border-b-0">
@@ -242,9 +262,11 @@ export default function ProfitAndLoss() {
           </div>
         </section>
       </Card>
+      )}
 
       {!outlet ? (
         <>
+          {foodKnown ? (
           <Card className="gap-0 p-0 shadow-sm">
             <section aria-label="Outlets" className="grid lg:grid-cols-12">
               <div className="flex min-w-0 flex-col gap-3 border-b p-6 lg:col-span-7 lg:border-r lg:border-b-0">
@@ -287,6 +309,7 @@ export default function ProfitAndLoss() {
               </div>
             </section>
           </Card>
+          ) : null}
 
           <Card className="gap-0 p-0 shadow-sm">
             <div className="px-4 pt-4">
@@ -295,8 +318,8 @@ export default function ProfitAndLoss() {
             </div>
             <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
               <FilterSearch value={tq} onChange={setTq} placeholder="Search this table" />
-              <FilterSelect boxed label="Margin" value={tmargin} onChange={setTmargin} options={T_MARGIN} />
-              <FilterSelect boxed label="Watch" value={tflag} onChange={setTflag} options={T_FLAG} />
+              {foodKnown ? <FilterSelect boxed label="Margin" value={tmargin} onChange={setTmargin} options={T_MARGIN} /> : null}
+              {foodKnown ? <FilterSelect boxed label="Watch" value={tflag} onChange={setTflag} options={T_FLAG} /> : null}
             </div>
             {tNarrowed ? (
               <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
@@ -309,7 +332,7 @@ export default function ProfitAndLoss() {
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t px-4 py-3">
               <p aria-live="polite" className="text-sm">
                 <b className="text-base font-semibold tabular-nums">{tableRows.length} {tableRows.length === 1 ? "outlet" : "outlets"}</b>
-                <span className="text-muted-foreground tabular-nums"> · gross profit {fmtFull("sales", tableRows.reduce((s, r) => s + grossOf(r.p, basis), 0))}</span>
+                {foodKnown ? <span className="text-muted-foreground tabular-nums"> · gross profit {fmtFull("sales", tableRows.reduce((s, r) => s + grossOf(r.p, basis), 0))}</span> : <span className="text-muted-foreground tabular-nums"> · net sales {fmtFull("sales", tableRows.reduce((s, r) => s + r.p.sales, 0))}</span>}
                 {q ? <span className="text-muted-foreground"> · matching “{q.trim()}”</span> : null}
                 {tq ? <span className="text-muted-foreground"> · in this table matching “{tq.trim()}”</span> : null}
               </p>
@@ -322,9 +345,13 @@ export default function ProfitAndLoss() {
                     <SortHead label="Outlet" sortKey="name" sort={tv.sort} onSort={tv.toggleSort} className="text-left" />
                     <SortHead label="Net sales" sortKey="sales" sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
                     <SortHead label="Platform fees" sortKey="fees" sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
-                    <SortHead label="Cost of food" sortKey="cost" sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
-                    <SortHead label="Gross profit" sortKey="gp" sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
-                    <SortHead label="Margin" sortKey="margin" sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
+                    {foodKnown ? (
+                      <>
+                        <SortHead label="Cost of food" sortKey="cost" sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
+                        <SortHead label="Gross profit" sortKey="gp" sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
+                        <SortHead label="Margin" sortKey="margin" sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
+                      </>
+                    ) : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -346,15 +373,19 @@ export default function ProfitAndLoss() {
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{fmtFull("sales", r.p.sales)}</TableCell>
                       <TableCell className="text-right tabular-nums">{fmtFull("sales", r.p.fees.total)}<span className="block text-xs text-muted-foreground">{pc(r.p.fees.total, r.p.sales)}</span></TableCell>
-                      <TableCell className="text-right tabular-nums">{fmtFull("sales", costOf(r.p, basis))}<span className="block text-xs text-muted-foreground">{pc(costOf(r.p, basis), r.p.sales)}</span></TableCell>
-                      <TableCell className="text-right font-semibold tabular-nums">{fmtFull("sales", grossOf(r.p, basis))}</TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        <span className="inline-flex items-center gap-1.5">
-                          {flagged(r) ? <i aria-hidden className="size-2 rounded-full bg-warning" /> : <i aria-hidden className="size-2" />}
-                          {rowMargin(r).toFixed(1)}%
-                        </span>
-                        {flagged(r) ? <span className="block text-xs text-muted-foreground">Needs a look</span> : null}
-                      </TableCell>
+                      {foodKnown ? (
+                        <>
+                          <TableCell className="text-right tabular-nums">{fmtFull("sales", costOf(r.p, basis))}<span className="block text-xs text-muted-foreground">{pc(costOf(r.p, basis), r.p.sales)}</span></TableCell>
+                          <TableCell className="text-right font-semibold tabular-nums">{fmtFull("sales", grossOf(r.p, basis))}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            <span className="inline-flex items-center gap-1.5">
+                              {flagged(r) ? <i aria-hidden className="size-2 rounded-full bg-warning" /> : <i aria-hidden className="size-2" />}
+                              {rowMargin(r).toFixed(1)}%
+                            </span>
+                            {flagged(r) ? <span className="block text-xs text-muted-foreground">Needs a look</span> : null}
+                          </TableCell>
+                        </>
+                      ) : null}
                     </TableRow>
                   ))}
                 </TableBody>
@@ -366,7 +397,7 @@ export default function ProfitAndLoss() {
                 </div>
               ) : null}
             </div>
-            <TablePagination view={tv} noun="outlets" note={`Margin is gross profit as a share of net sales. Needs a look means ${FLAG_POINTS} points or more below the network.`} />
+            <TablePagination view={tv} noun="outlets" note={foodKnown ? `Margin is gross profit as a share of net sales. Needs a look means ${FLAG_POINTS} points or more below the network.` : "Cost of food, gross profit and margin appear once the GRN and stock count are read."} />
           </Card>
         </>
       ) : null}
@@ -378,10 +409,10 @@ export default function ProfitAndLoss() {
         </div>
         <ul className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2">
           {[
-            ["Net sales", "POS and the delivery apps, 44 of 44 outlets", true],
+            ["Net sales", "POS and the delivery apps, 46 of 46 outlets", true],
             ["Platform fees", "Grab, ShopeeFood, FoodPanda and the payment gateway of the app", true],
             ["Purchases", "GRN, goods received at the PO price. It includes goods rejected for quality, and it is goods received, not goods used", true],
-            ["Food used", "Stock count and stock movement, 44 of 44 outlets", true],
+            ["Food used", "Stock count and stock movement, 46 of 46 outlets", true],
             ["Labour cost", "Needs the payroll report", false],
             ["Rent, utilities and other overheads", "Need the expense reports", false],
           ].map(([k, v, ok]) => (
@@ -398,3 +429,5 @@ export default function ProfitAndLoss() {
     </>
   );
 }
+
+export default withSalesVersion(ProfitAndLoss);

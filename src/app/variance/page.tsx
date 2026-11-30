@@ -1,5 +1,7 @@
 "use client";
+import { withSalesVersion } from "@/components/with-sales-version";
 
+import { SHOW_SAMPLE } from "@/lib/flags";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { fmtDelta } from "@/components/drill-chart";
@@ -53,7 +55,7 @@ function PatternMark({ p }: { p: Pattern }) {
   );
 }
 
-export default function FoodVariance() {
+function FoodVariance() {
   const [period, setPeriod] = useState("mtd");
   const [region, setRegion] = useState<"all" | Region>("all");
   const [cat, setCat] = useState<"all" | Cat>("all");
@@ -204,7 +206,7 @@ export default function FoodVariance() {
         subtitle={
           <>
             What the count found against what the system expects, across the outlets. Click an outlet or an item to look at it.{" "}
-            <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span>
+            {SHOW_SAMPLE ? <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span> : null}
           </>
         }
       />
@@ -404,3 +406,5 @@ export default function FoodVariance() {
     </>
   );
 }
+
+export default withSalesVersion(FoodVariance);

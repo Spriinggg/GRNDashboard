@@ -1,5 +1,6 @@
 "use client";
 
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { FilterSelect } from "@/components/filter-select";
@@ -157,7 +158,7 @@ export default function Treeams() {
         subtitle={
           <>
             Did each outlet finish its daily checklists, and which tasks get skipped.{" "}
-            <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span>
+            {SHOW_SAMPLE ? <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span> : null}
           </>
         }
       />

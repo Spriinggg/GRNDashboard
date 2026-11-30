@@ -1,5 +1,7 @@
 "use client";
+import { withSalesVersion } from "@/components/with-sales-version";
 
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { ArrowLeft, ChevronRight, MousePointerClick } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { DerivationExplorer } from "@/components/derivation-explorer";
@@ -92,7 +94,7 @@ function Fcost({ v }: { v: number | null }) {
   );
 }
 
-export default function SalesByOutlet() {
+function SalesByOutlet() {
   const [measure, setMeasure] = useState<Measure>("sales");
   const [period, setPeriod] = useState<PeriodKey>("mtd");
   const [region, setRegion] = useState<"all" | Region>("all");
@@ -285,7 +287,7 @@ export default function SalesByOutlet() {
         subtitle={
           <>
             Compare outlets, then go deeper: outlet, month, day, hour.{" "}
-            <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span>
+            {SHOW_SAMPLE ? <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span> : null}
           </>
         }
       />
@@ -550,3 +552,5 @@ export default function SalesByOutlet() {
     </>
   );
 }
+
+export default withSalesVersion(SalesByOutlet);

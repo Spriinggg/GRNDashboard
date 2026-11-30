@@ -1,5 +1,6 @@
 "use client";
 
+import { SHOW_SAMPLE } from "@/lib/flags";
 import { Loader2, Upload as UploadIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
@@ -31,7 +32,7 @@ const SOURCES: { kind: Kind; title: string; hint: string; accept: string; requir
   { kind: "stockcount", title: "Stock count", hint: "Stock Count Raw Materials, AM and PM, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.nCounts },
   { kind: "movement", title: "Stock movement", hint: "Movement Details Raw Materials, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.mv },
   { kind: "grn", title: "GRN, goods received", hint: "Goods Received Note, .pdf", accept: ".pdf", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.grns?.length },
-  { kind: "channels", title: "Sales by channel", hint: "App order export, .xlsx or .csv", accept: ".csv,.xlsx,.xls", required: false, logo: { type: "channels" }, loaded: (d) => !!d.channels },
+  { kind: "channels", title: "Sales by channel", hint: "App, Grab or Shopee export, .xlsx or .csv", accept: ".csv,.xlsx,.xls", required: false, logo: { type: "channels" }, loaded: (d) => !!d.channels },
   { kind: "checklist", title: "Checklists", hint: "Checklist Reports, .xlsx", accept: ".xlsx,.xls", required: false, logo: { type: "img", src: "/logos/treeams.png", name: "TreeAMS" }, loaded: () => false },
 ];
 const CHANNEL_LOGOS = CHANNELS.filter((c) => c.key !== "walkin");
@@ -208,9 +209,11 @@ export default function Upload() {
         </div>
         <p className="text-xs text-muted-foreground">The four required files for the same outlet and date make a day complete. Sales by channel and checklists are optional. Upload a week of files to build the history. You can also drop files on a card.</p>
         <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={loadSample}>
-            Load sample day (Ampang)
-          </Button>
+          {SHOW_SAMPLE ? (
+            <Button variant="outline" onClick={loadSample}>
+              Load sample day (Ampang)
+            </Button>
+          ) : null}
           {isAdmin ? (
             <Button variant="outline" onClick={clear}>
               Clear all data
@@ -332,7 +335,7 @@ export default function Upload() {
             {!filtered.length ? (
               <div className="px-4 py-12 text-center">
                 <p className="font-semibold">{rows.length ? "No days match these filters" : "No data saved yet"}</p>
-                <p className="mt-1 text-sm text-muted-foreground">{rows.length ? "" : "Upload files above, or load the sample day."}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{rows.length ? "" : "Upload files above."}</p>
                 {rows.length ? (
                   <Button variant="outline" className="mt-4" onClick={clearFilters}>
                     Clear filters
