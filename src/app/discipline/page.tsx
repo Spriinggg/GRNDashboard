@@ -1,22 +1,21 @@
 "use client";
 
-import { Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/data-provider";
 import { CHECK_LABEL, CheckBars, DayGrid, GapTrend } from "@/components/discipline-charts";
 import type { CheckKey, DayPoint, GridRow } from "@/components/discipline-charts";
 import { DateRangeFilter } from "@/components/date-range-filter";
-import { FilterSelect } from "@/components/filter-select";
+import { FilterSearchSelect, FilterSelect } from "@/components/filter-select";
 import { GrnCrossCheck } from "@/components/grn-recon";
 import { CheckStatus } from "@/components/item-status";
 import { Kpis } from "@/components/kpi-strip";
 import { OutletMap } from "@/components/outlet-map";
 import { PageHeader } from "@/components/page-header";
+import { Chip, FilterBar, FilterSearch } from "@/components/sales-ui";
 import { SortHead, TablePagination } from "@/components/table-parts";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { useTableView } from "@/hooks/use-table-view";
 import { RM, dKey, fmtD, fmtS, norm, signTone } from "@/lib/calc";
@@ -29,6 +28,12 @@ import type { MapPin } from "@/lib/outlet-pins";
 import { cn } from "@/lib/utils";
 
 const SHOW_LABEL: Record<string, string> = { all: "All days", missing: "Something missing", ok: "Complete" };
+type TState = "all" | "missing" | "done";
+const T_STATE: { value: TState; label: string }[] = [
+  { value: "all", label: "Any" },
+  { value: "missing", label: "Missing" },
+  { value: "done", label: "Done" },
+];
 
 export default function Discipline() {
   const { store, grnDocs, setOutlet, bounds, ensureRange } = useData();
@@ -46,15 +51,35 @@ export default function Discipline() {
   // The charts filter the table too: a check that is missing, or one day.
   const [gap, setGap] = useState<CheckKey | "">("");
   const [day, setDay] = useState("");
+  // The filters of the table itself, apart from the ones at the head of the page.
+  const [tq, setTq] = useState("");
+  const [tcount, setTcount] = useState<TState>("all");
+  const [tgrn, setTgrn] = useState<TState>("all");
+  const [tded, setTded] = useState<TState>("all");
 
   const rows = useMemo(() => dayRows(store, grnDocs), [store, grnDocs]);
+  // The outlet can be chosen on the map, in the grid or here. All three set the same filter.
+  const outletOptions = useMemo(() => [{ value: "all", label: "All outlets" }, ...[...new Set(rows.map((r) => r.outlet))].sort((a, b) => a.localeCompare(b)).map((n) => ({ value: n, label: n }))], [rows]);
   const pickedKey = picked === "all" ? "" : norm(picked);
   const q = query.trim().toLowerCase();
 
   // The figures and the map count the outlet and dates chosen, whatever the Checks filter is.
   const scoped = rows.filter((r) => inFilter(r.iso, span, dow) && (!pickedKey || r.ok === pickedKey));
   const done = (r: DayRow, k: CheckKey) => (k === "count" ? r.counted : k === "grn" ? r.grn : r.ded);
-  const filtered = scoped.filter((r) => (show === "all" || (show === "ok" ? r.complete : !r.complete)) && (!gap || !done(r, gap)) && (!day || r.iso === day) && (!q || (r.outlet + " " + fmtD(r.date) + " " + r.date).toLowerCase().includes(q)));
+  // The table has its own filters on top of these: a search and, for each check, only the days where it is missing or done.
+  const tneedle = tq.trim().toLowerCase();
+  const tstate = (r: DayRow, k: CheckKey, v: TState) => v === "all" || (v === "done") === done(r, k);
+  const filtered = scoped.filter(
+    (r) =>
+      (show === "all" || (show === "ok" ? r.complete : !r.complete)) &&
+      (!gap || !done(r, gap)) &&
+      (!day || r.iso === day) &&
+      (!q || (r.outlet + " " + fmtD(r.date) + " " + r.date).toLowerCase().includes(q)) &&
+      (!tneedle || (r.outlet + " " + fmtD(r.date) + " " + r.date).toLowerCase().includes(tneedle)) &&
+      tstate(r, "count", tcount) &&
+      tstate(r, "grn", tgrn) &&
+      tstate(r, "ded", tded),
+  );
 
   // What the charts draw: the same days as the figures, not narrowed by the chart choice, so the bar or column picked stays in view.
   const checkRows = (["count", "grn", "ded"] as CheckKey[]).map((key) => ({ key, done: scoped.filter((r) => done(r, key)).length, total: scoped.length }));
@@ -99,7 +124,7 @@ export default function Discipline() {
   });
 
   const view = useTableView(filtered, {
-    resetKey: `${show}|${q}|${span.from}|${span.to}|${dow}|${picked}|${gap}|${day}`,
+    resetKey: `${show}|${q}|${span.from}|${span.to}|${dow}|${picked}|${gap}|${day}|${tq}|${tcount}|${tgrn}|${tded}`,
     sorts: { outlet: (r) => r.outlet, date: (r) => dKey(r.date), count: (r) => Number(r.counted), grn: (r) => Number(r.grn), ded: (r) => Number(r.ded), variance: (r) => r.total },
   });
 
@@ -113,7 +138,18 @@ export default function Discipline() {
     { key: "latest", label: "Latest day", span: { from: isoMax, to: isoMax } },
     { key: "d7", label: "Last 7 days", span: { from: toIso(new Date(max.getFullYear(), max.getMonth(), max.getDate() - 6)), to: isoMax } },
   ];
-  const narrowed = show !== "all" || !isOpen(span) || dow !== "all" || picked !== "all" || q !== "" || gap !== "" || day !== "";
+  const tNarrowed = tq !== "" || tcount !== "all" || tgrn !== "all" || tded !== "all";
+  const narrowed = show !== "all" || !isOpen(span) || dow !== "all" || picked !== "all" || q !== "" || gap !== "" || day !== "" || tNarrowed;
+  const clearTable = () => {
+    setTq("");
+    setTcount("all");
+    setTgrn("all");
+    setTded("all");
+  };
+  const clearEverything = () => {
+    clearAll();
+    clearTable();
+  };
   const clearAll = () => {
     setShow("all");
     setSpan(NO_SPAN);
@@ -129,6 +165,35 @@ export default function Discipline() {
   return (
     <>
       <PageHeader title="Count & GRN" subtitle={`Do the outlets count daily and record goods received? · ${rows.length} outlet-days loaded`} />
+
+      <FilterBar
+        active={[
+          ...(picked !== "all" ? [{ key: "outlet", label: `Outlet: ${picked}`, onClear: () => setPicked("all") }] : []),
+          ...(show !== "all" ? [{ key: "show", label: `Checks: ${SHOW_LABEL[show]}`, onClear: () => setShow("all") }] : []),
+          ...(!isOpen(span) ? [{ key: "span", label: `Days: ${spanText(span)}`, onClear: () => setSpan(NO_SPAN) }] : []),
+          ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
+          ...(gap ? [{ key: "gap", label: `Missing: ${CHECK_LABEL[gap]}`, onClear: () => setGap("") }] : []),
+          ...(day ? [{ key: "day", label: `Day: ${dayList.find((d) => d.iso === day)?.label ?? day}`, onClear: () => setDay("") }] : []),
+          ...(q ? [{ key: "q", label: `Search: “${query.trim()}”`, onClear: () => setQuery("") }] : []),
+        ]}
+        onClearAll={clearAll}
+        summary={`${picked === "all" ? "all outlets" : picked} · ${isOpen(span) ? "all loaded days" : spanText(span)} · ${scoped.length} outlet days, ${missingDays} with a missing check`}
+      >
+        <FilterSearch value={query} onChange={setQuery} placeholder="Search outlet or day" />
+        <FilterSearchSelect label="Outlet" value={picked} onChange={setPicked} options={outletOptions} searchPlaceholder="Search outlets" />
+        <FilterSelect
+          boxed
+          label="Checks"
+          value={show}
+          onChange={setShow}
+          options={[
+            { value: "all", label: "All days", meta: String(scoped.length) },
+            { value: "missing", label: "Something missing", meta: String(missingDays) },
+            { value: "ok", label: "Complete", meta: String(scoped.length - missingDays) },
+          ]}
+        />
+        <DateRangeFilter label="Days" value={span} onChange={setSpan} min={min} max={max} dow={dow} onDowChange={setDow} presets={presets} />
+      </FilterBar>
 
       <section aria-label="Summary" className="flex flex-col gap-2">
         <div className="grid gap-4 md:grid-cols-12">
@@ -159,7 +224,7 @@ export default function Discipline() {
             />
           </div>
         </div>
-        <p className="text-xs text-muted-foreground">Click a figure or an outlet to filter the days. Figures follow the outlet and the dates chosen below.</p>
+        <p className="text-xs text-muted-foreground">Click a figure or an outlet to filter the days. Figures follow the outlet and the dates chosen above.</p>
       </section>
 
       <Card className="gap-0 p-0 shadow-sm">
@@ -224,41 +289,24 @@ export default function Discipline() {
       </Card>
 
       <Card className="gap-0 p-0 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2 p-4">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input aria-label="Search outlet or day" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search outlet or day" className="h-9 w-full pl-8 md:w-64" />
-          </div>
-          <FilterSelect
-            boxed
-            label="Checks"
-            value={show}
-            onChange={setShow}
-            options={[
-              { value: "all", label: "All days", meta: String(scoped.length) },
-              { value: "missing", label: "Something missing", meta: String(missingDays) },
-              { value: "ok", label: "Complete", meta: String(scoped.length - missingDays) },
-            ]}
-          />
-          <DateRangeFilter label="Days" value={span} onChange={setSpan} min={min} max={max} dow={dow} onDowChange={setDow} presets={presets} />
+        <div className="flex flex-wrap items-center gap-2 px-4 pt-4 pb-3">
+          <FilterSearch value={tq} onChange={setTq} placeholder="Search this table" />
+          <FilterSelect boxed label="Stock count" value={tcount} onChange={setTcount} options={T_STATE} />
+          <FilterSelect boxed label="GRN" value={tgrn} onChange={setTgrn} options={T_STATE} />
+          <FilterSelect boxed label="POS deductions" value={tded} onChange={setTded} options={T_STATE} />
         </div>
-        {show !== "all" || !isOpen(span) || dow !== "all" || picked !== "all" || gap !== "" || day !== "" ? (
+        {tNarrowed ? (
           <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
-            {show !== "all" ? <Chip label={`Checks: ${SHOW_LABEL[show]}`} onClear={() => setShow("all")} /> : null}
-            {!isOpen(span) ? <Chip label={`Days: ${spanText(span)}`} onClear={() => setSpan(NO_SPAN)} /> : null}
-            {dow !== "all" ? <Chip label={dowText(dow)} onClear={() => setDow("all")} /> : null}
-            {picked !== "all" ? <Chip label={`Outlet: ${picked}`} onClear={() => setPicked("all")} /> : null}
-            {gap ? <Chip label={`Missing: ${CHECK_LABEL[gap]}`} onClear={() => setGap("")} /> : null}
-            {day ? <Chip label={`Day: ${dayList.find((d) => d.iso === day)?.label ?? day}`} onClear={() => setDay("")} /> : null}
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearAll}>
+            {tq ? <Chip label={`Search: “${tq.trim()}”`} onClear={() => setTq("")} /> : null}
+            {tcount !== "all" ? <Chip label={`Stock count: ${T_STATE.find((o) => o.value === tcount)!.label}`} onClear={() => setTcount("all")} /> : null}
+            {tgrn !== "all" ? <Chip label={`GRN: ${T_STATE.find((o) => o.value === tgrn)!.label}`} onClear={() => setTgrn("all")} /> : null}
+            {tded !== "all" ? <Chip label={`POS deductions: ${T_STATE.find((o) => o.value === tded)!.label}`} onClear={() => setTded("all")} /> : null}
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearTable}>
               Clear all
             </Button>
           </div>
         ) : null}
-      </Card>
-
-      <Card className="gap-0 p-0 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t px-4 py-3">
           <p aria-live="polite" className="text-sm">
             <span key={`${filtered.length}-${show}-${picked}`} className="animate-in fade-in duration-300">
               <b className="text-base font-semibold tabular-nums">
@@ -271,7 +319,7 @@ export default function Discipline() {
             {q ? <span className="text-muted-foreground"> · matching “{query.trim()}”</span> : null}
           </p>
           {narrowed ? (
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearAll}>
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearEverything}>
               Clear filters
             </Button>
           ) : null}
@@ -322,7 +370,7 @@ export default function Discipline() {
             <div className="px-4 py-12 text-center">
               <p className="font-semibold">{rows.length ? "No days match these filters" : "No data loaded"}</p>
               {rows.length ? (
-                <Button variant="outline" className="mt-4" onClick={clearAll}>
+                <Button variant="outline" className="mt-4" onClick={clearEverything}>
                   Clear filters
                 </Button>
               ) : (
@@ -335,19 +383,5 @@ export default function Discipline() {
       </Card>
       <GrnCrossCheck />
     </>
-  );
-}
-
-function Chip({ label, onClear }: { label: string; onClear: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClear}
-      aria-label={`Remove filter: ${label}`}
-      className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {label}
-      <X aria-hidden className="size-3" />
-    </button>
   );
 }

@@ -1,23 +1,23 @@
 "use client";
 
 import { SHOW_SAMPLE } from "@/lib/flags";
-import { Search, X } from "lucide-react";
 import Link from "next/link";
 import { Suspense, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FoodCostBars, VarianceBars } from "@/components/charts";
 import { useData } from "@/components/data-provider";
-import { FilterSelect } from "@/components/filter-select";
+import { FilterSearchSelect, FilterSelect } from "@/components/filter-select";
 import { ItemStatus } from "@/components/item-status";
 import { Kpis } from "@/components/kpi-strip";
 import { PageHeader } from "@/components/page-header";
+import { Chip, FilterBar, FilterSearch } from "@/components/sales-ui";
 import { SortHead, TablePagination } from "@/components/table-parts";
+import { VarianceViews } from "@/components/variance-views";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { useTableView } from "@/hooks/use-table-view";
-import { RANK, RM, RM2, cap, fmtD, money, signTone, statusOf, totVar, weekToDate } from "@/lib/calc";
+import { RANK, RM, RM2, cap, datesFor, fmtD, money, outletsOf, signTone, statusOf, totVar, weekToDate } from "@/lib/calc";
 import { cn } from "@/lib/utils";
 
 // The original view of this app, kept as it was: one outlet and one day, from the real files. Every counted item against what the
@@ -26,13 +26,17 @@ import { cn } from "@/lib/utils";
 const ST_LABEL: Record<string, string> = { all: "All", flagged: "Needs checking", crit: "Critical", warn: "Short", good: "On target", info: "Surplus or over" };
 
 function DayVariance() {
-  const { cur: d, store, loadSample, setOpenCode } = useData();
+  const { cur: d, store, curO, curD, setOutlet, setDate, loadSample, setOpenCode } = useData();
   const router = useRouter();
   const path = usePathname();
   const sp = useSearchParams();
   const st = sp.get("st") || "all";
   const cat = sp.get("cat") || "all";
   const [query, setQuery] = useState("");
+  // The filters of the item table itself, apart from the ones at the head of the page.
+  const [tq, setTq] = useState("");
+  const [tst, setTst] = useState("all");
+  const [tcat, setTcat] = useState("all");
 
   const setParam = (k: string, v: string) => {
     const p = new URLSearchParams(sp.toString());
@@ -44,6 +48,17 @@ function DayVariance() {
     setQuery("");
     router.replace(path);
   };
+
+  // The outlet and the day this page is about, chosen here with the other filters.
+  const outletOptions = useMemo(() => {
+    const os = outletsOf(store);
+    return Object.keys(os).map((ok) => ({ value: ok, label: os[ok].name, meta: `${os[ok].dates.length}d` }));
+  }, [store]);
+  const dayOptions = useMemo(
+    () =>
+      (curO ? datesFor(store, curO).slice().reverse() : []).map((x) => ({ value: x, label: fmtD(x) })),
+    [store, curO],
+  );
 
   const items = useMemo(() => d?.items ?? [], [d]);
   // The original order is the largest shortfall first.
@@ -61,8 +76,29 @@ function DayVariance() {
       .sort((a, b) => a.varrm - b.varrm);
   }, [items, query, st, cat]);
 
-  const view = useTableView(filtered, {
-    resetKey: `${st}|${cat}|${query.trim().toLowerCase()}`,
+  // The table narrows its own rows on top of the filters at the head of the page.
+  const shown = useMemo(() => {
+    const t = tq.trim().toLowerCase();
+    return filtered.filter((it) => {
+      const s = statusOf(it)[0];
+      if (tst === "flagged" ? s === "good" : tst !== "all" && s !== tst) return false;
+      if (tcat !== "all" && it.cat !== tcat) return false;
+      return !t || (it.name + " " + it.code + " " + it.cat).toLowerCase().includes(t);
+    });
+  }, [filtered, tq, tst, tcat]);
+  const tNarrowed = tq.trim() !== "" || tst !== "all" || tcat !== "all";
+  const clearTable = () => {
+    setTq("");
+    setTst("all");
+    setTcat("all");
+  };
+  const clearEverything = () => {
+    clearAll();
+    clearTable();
+  };
+
+  const view = useTableView(shown, {
+    resetKey: `${st}|${cat}|${query.trim().toLowerCase()}|${tq.trim().toLowerCase()}|${tst}|${tcat}`,
     sorts: { name: (r) => r.name, sys: (r) => r.sys, phys: (r) => r.phys, varq: (r) => r.varq, value: (r) => r.varrm, status: (r) => RANK[statusOf(r)[0]] },
   });
 
@@ -92,8 +128,8 @@ function DayVariance() {
   items.forEach((i) => c[statusOf(i)[0]]++);
   const flagged = items.length - c.good;
   const cats = [...new Set(items.map((i) => i.cat))].sort();
-  const narrowed = st !== "all" || cat !== "all" || query.trim() !== "";
-  const sum = filtered.reduce((s, x) => s + x.varrm, 0);
+  const narrowed = st !== "all" || cat !== "all" || query.trim() !== "" || tNarrowed;
+  const sum = shown.reduce((s, x) => s + x.varrm, 0);
   const pick = (v: string) => setParam("st", st === v ? "all" : v);
 
   const tot = totVar(d);
@@ -112,6 +148,36 @@ function DayVariance() {
   return (
     <>
       <PageHeader title="Food variance, one day" subtitle={`${d.outlet} · ${fmtD(d.date)} · expected close is what Codemax holds, counted is the physical stock take`} />
+      <VarianceViews current="/variance/day" />
+
+      <FilterBar
+        active={[
+          ...(st !== "all" ? [{ key: "st", label: `Status: ${ST_LABEL[st]}`, onClear: () => setParam("st", "all") }] : []),
+          ...(cat !== "all" ? [{ key: "cat", label: `Category: ${cap(cat.toLowerCase())}`, onClear: () => setParam("cat", "all") }] : []),
+          ...(query.trim() ? [{ key: "q", label: `Search: “${query.trim()}”`, onClear: () => setQuery("") }] : []),
+        ]}
+        onClearAll={clearAll}
+        summary={`${d.outlet} · ${fmtD(d.date)} · ${filtered.length} of ${items.length} items`}
+      >
+        <FilterSearch value={query} onChange={setQuery} placeholder="Search items" />
+        <FilterSearchSelect label="Outlet" value={curO ?? ""} onChange={setOutlet} options={outletOptions} searchPlaceholder="Search outlets" />
+        <FilterSelect boxed label="Day" value={curD ?? ""} onChange={setDate} options={dayOptions} />
+        <FilterSelect
+          boxed
+          label="Status"
+          value={st}
+          onChange={(v) => setParam("st", v)}
+          options={[
+            { value: "all", label: "All", meta: String(items.length) },
+            { value: "flagged", label: "Needs checking", meta: String(flagged) },
+            { value: "crit", label: "Critical", meta: String(c.crit) },
+            { value: "warn", label: "Short", meta: String(c.warn) },
+            { value: "good", label: "On target", meta: String(c.good) },
+            { value: "info", label: "Surplus or over", meta: String(c.info) },
+          ]}
+        />
+        <FilterSelect boxed label="Category" value={cat} onChange={(v) => setParam("cat", v)} options={[{ value: "all", label: "All categories" }, ...cats.map((x) => ({ value: x, label: cap(x.toLowerCase()) }))]} />
+      </FilterBar>
 
       <section aria-label="Summary" className="flex flex-col gap-2">
         <Kpis
@@ -122,7 +188,7 @@ function DayVariance() {
             { key: "good", label: "on target, within RM 10", count: c.good, note: "Items where the count matches the system.", on: st === "good", onPick: () => pick("good") },
           ]}
         />
-        <p className="text-xs text-muted-foreground">Click a figure to filter the items. Figures are for {d.outlet} on {fmtD(d.date)}. Change the outlet or the day in the bar at the top.</p>
+        <p className="text-xs text-muted-foreground">Click a figure to filter the items. Figures are for {d.outlet} on {fmtD(d.date)}. Change the outlet or the day in the filters above.</p>
       </section>
 
       <Card className="gap-0 p-0 shadow-sm">
@@ -169,44 +235,39 @@ function DayVariance() {
       </Card>
 
       <Card className="gap-0 p-0 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2 p-4">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input aria-label="Search items" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search items" className="h-9 w-full pl-8 md:w-64" />
-          </div>
+        <div className="flex flex-wrap items-center gap-2 px-4 pt-4 pb-3">
+          <FilterSearch value={tq} onChange={setTq} placeholder="Search items in this table" />
           <FilterSelect
             boxed
             label="Status"
-            value={st}
-            onChange={(v) => setParam("st", v)}
+            value={tst}
+            onChange={setTst}
             options={[
-              { value: "all", label: "All", meta: String(items.length) },
-              { value: "flagged", label: "Needs checking", meta: String(flagged) },
-              { value: "crit", label: "Critical", meta: String(c.crit) },
-              { value: "warn", label: "Short", meta: String(c.warn) },
-              { value: "good", label: "On target", meta: String(c.good) },
-              { value: "info", label: "Surplus or over", meta: String(c.info) },
+              { value: "all", label: "Any" },
+              { value: "flagged", label: "Needs checking" },
+              { value: "crit", label: "Critical" },
+              { value: "warn", label: "Short" },
+              { value: "good", label: "On target" },
+              { value: "info", label: "Surplus or over" },
             ]}
           />
-          <FilterSelect boxed label="Category" value={cat} onChange={(v) => setParam("cat", v)} options={[{ value: "all", label: "All categories" }, ...cats.map((x) => ({ value: x, label: cap(x.toLowerCase()) }))]} />
+          <FilterSelect boxed label="Category" value={tcat} onChange={setTcat} options={[{ value: "all", label: "Any" }, ...cats.map((x) => ({ value: x, label: cap(x.toLowerCase()) }))]} />
         </div>
-        {st !== "all" || cat !== "all" ? (
+        {tNarrowed ? (
           <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
-            {st !== "all" ? <Chip label={`Status: ${ST_LABEL[st]}`} onClear={() => setParam("st", "all")} /> : null}
-            {cat !== "all" ? <Chip label={`Category: ${cap(cat.toLowerCase())}`} onClear={() => setParam("cat", "all")} /> : null}
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearAll}>
+            {tq.trim() ? <Chip label={`Search: “${tq.trim()}”`} onClear={() => setTq("")} /> : null}
+            {tst !== "all" ? <Chip label={`Status: ${ST_LABEL[tst]}`} onClear={() => setTst("all")} /> : null}
+            {tcat !== "all" ? <Chip label={`Category: ${cap(tcat.toLowerCase())}`} onClear={() => setTcat("all")} /> : null}
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearTable}>
               Clear all
             </Button>
           </div>
         ) : null}
-      </Card>
-
-      <Card className="gap-0 p-0 shadow-sm">
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t px-4 py-3">
           <p aria-live="polite" className="text-sm">
-            <span key={`${filtered.length}-${Math.round(sum)}`} className="animate-in fade-in duration-300">
+            <span key={`${shown.length}-${Math.round(sum)}`} className="animate-in fade-in duration-300">
               <b className="text-base font-semibold tabular-nums">
-                {filtered.length} {filtered.length === 1 ? "item" : "items"}
+                {shown.length} {shown.length === 1 ? "item" : "items"}
               </b>
               <span className={cn("tabular-nums", signTone(sum) || "text-muted-foreground")}> · {RM(sum)}</span>
             </span>
@@ -214,7 +275,7 @@ function DayVariance() {
             {query.trim() ? <span className="text-muted-foreground"> · matching “{query.trim()}”</span> : null}
           </p>
           {narrowed ? (
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearAll}>
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearEverything}>
               Clear filters
             </Button>
           ) : null}
@@ -265,10 +326,10 @@ function DayVariance() {
               ))}
             </TableBody>
           </Table>
-          {filtered.length === 0 ? (
+          {shown.length === 0 ? (
             <div className="px-4 py-12 text-center">
               <p className="font-semibold">No items match these filters</p>
-              <Button variant="outline" className="mt-4" onClick={clearAll}>
+              <Button variant="outline" className="mt-4" onClick={clearEverything}>
                 Clear filters
               </Button>
             </div>
@@ -277,20 +338,6 @@ function DayVariance() {
         <TablePagination view={view} noun="items" note="Status: critical is RM 50 or more short, short is RM 10 to RM 50, on target is within RM 10. Click an item to see its movement." />
       </Card>
     </>
-  );
-}
-
-function Chip({ label, onClear }: { label: string; onClear: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClear}
-      aria-label={`Remove filter: ${label}`}
-      className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {label}
-      <X aria-hidden className="size-3" />
-    </button>
   );
 }
 

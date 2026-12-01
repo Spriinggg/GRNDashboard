@@ -18,7 +18,7 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { DERIVED_LABEL, derivedRatio, deriveRowsFor } from "@/lib/channel-mock";
 import type { Derived } from "@/lib/channel-mock";
-import { IDEAL_FC, LAST_M, MONTHS, OUTLETS, PERIODS, REGION_LABEL, YEAR, dayLong, hourRows, lastDay, monthRows, networkRows, outletRows, periodOf, trendRows } from "@/lib/overview-mock";
+import { IDEAL_FC, LAST_M, MONTHS, OUTLETS, PERIODS, REGION_LABEL, YEAR, dayLong, lastDay, monthRows, networkRows, outletRows, periodOf, realHourRows, trendRows } from "@/lib/overview-mock";
 import type { Level, Metric, PeriodKey, Range, Row, TrendPoint } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 import { cn } from "@/lib/utils";
@@ -111,9 +111,11 @@ function SalesByOutlet() {
 
   const level: Level = path.day !== undefined ? "day" : path.month !== undefined ? "month" : path.outlet ? "outlet" : "network";
   const depth = ["network", "outlet", "month", "day"].indexOf(level);
-  const metric: Metric = measure === "pizzas" ? "pizzas" : "sales";
-  const kind: Derived | null = measure === "sales" || measure === "pizzas" ? null : measure;
-  const what = measure === "pizzas" ? "Pizzas sold" : measure === "sales" ? "Net sales" : DERIVED_LABEL[measure];
+  // The hour level has one figure only: net sales of the Grab, Shopee and FoodPanda orders, the only files that give a time of day.
+  const atHour = level === "day";
+  const metric: Metric = !atHour && measure === "pizzas" ? "pizzas" : "sales";
+  const kind: Derived | null = atHour || measure === "sales" || measure === "pizzas" ? null : measure;
+  const what = atHour ? "Grab, Shopee and FoodPanda net sales" : measure === "pizzas" ? "Pizzas sold" : measure === "sales" ? "Net sales" : DERIVED_LABEL[measure];
   const pd = periodOf(period);
 
   // Every outlet in the region and period, then the filters narrow it.
@@ -134,7 +136,7 @@ function SalesByOutlet() {
     if (level === "network") return network;
     if (level === "outlet") return withKind(outletRows(path.outlet!, metric), kind, (r) => derivedRatio(path.outlet!, [[+r.key, 1, lastDay(+r.key)]], kind!));
     if (level === "month") return withKind(monthRows(path.outlet!, path.month!, metric), kind, (r) => derivedRatio(path.outlet!, [[path.month!, +r.key, +r.key]], kind!));
-    return withKind(hourRows(path.outlet!, path.month!, path.day!, metric), kind, () => derivedRatio(path.outlet!, [[path.month!, path.day!, path.day!]], kind!));
+    return realHourRows(path.outlet!, path.month!, path.day!);
   }, [level, network, metric, kind, path]);
 
   // Sorting and paging for the breakdown table. Without a sort the rows keep their order (largest first, or in time).
@@ -256,7 +258,7 @@ function SalesByOutlet() {
           : `${rows.length} months`
         : level === "month"
           ? `${rows.length} days`
-          : `${rows.length} trading hours`;
+          : `${rows.length} ${rows.length === 1 ? "hour" : "hours"} with orders`;
 
   const crumbs = [
     { label: "All outlets", d: 0 },
@@ -266,7 +268,7 @@ function SalesByOutlet() {
   ];
 
   const title =
-    level === "network" ? `${what} by outlet` : level === "outlet" ? `${path.outlet}: ${what.toLowerCase()} by month` : level === "month" ? `${path.outlet}, ${MONTHS[path.month!]} ${YEAR}: by day` : `${path.outlet}, ${dayLong(path.month!, path.day!)}: by hour`;
+    level === "network" ? `${what} by outlet` : level === "outlet" ? `${path.outlet}: ${what.toLowerCase()} by month` : level === "month" ? `${path.outlet}, ${MONTHS[path.month!]} ${YEAR}: by day` : `${path.outlet}, ${dayLong(path.month!, path.day!)}: Grab, Shopee and FoodPanda net sales by hour`;
   const hint =
     level === "network"
       ? `${region === "all" ? `${rows.length} outlets` : `${rows.length} ${REGION_LABEL[region]} outlets`} · ${pd.label}. Click a bar to open that outlet.`
@@ -274,7 +276,9 @@ function SalesByOutlet() {
         ? "Click a month to see its days."
         : level === "month"
           ? "Click a day to see its hours."
-          : `Last level. Busiest hour is ${best?.label}.`;
+          : rows.length
+            ? `Last level. Only Grab, Shopee and FoodPanda orders carry a time of day, so walk-in and App sales are not in these hours. Busiest hour is ${best?.label}.`
+            : "Last level. Only Grab, Shopee and FoodPanda orders carry a time of day.";
   const legend: [string, string] | null = level === "outlet" ? ["Full month", "Month so far"] : level === "month" ? ["Weekend", "Weekday"] : level === "day" ? ["Peak hours", "Other hours"] : null;
   const compare = level === "network" ? `vs ${pd.prevLabel}` : level === "outlet" ? "vs previous month (daily avg)" : "vs same day last week";
   const hasFc = rows.some((r) => r.fc !== null);
@@ -314,7 +318,7 @@ function SalesByOutlet() {
             ))}
           </ol>
         </nav>
-        {level !== "network" ? <FilterSelect boxed label="Measure" value={measure} onChange={setMeasure} options={MEASURE} /> : null}
+        {level !== "network" && !atHour ? <FilterSelect boxed label="Measure" value={measure} onChange={setMeasure} options={MEASURE} /> : null}
       </div>
 
       {level === "network" ? (
@@ -433,7 +437,13 @@ function SalesByOutlet() {
               {hint}
             </p>
           </div>
-          <DrillChart rows={rows} horizontal={false} metric={metric} avg={total / n} compare={compare} label={title} onPick={canDrill ? pick : undefined} />
+          {atHour && !rows.length ? (
+            <p className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">
+              No Grab, Shopee or FoodPanda order with a time of day is saved for this day. A Grab, Shopee or FoodPanda file uploaded before hours were kept has none, so upload it again. Walk-in and App sales have no time in their files, so they are never shown by hour.
+            </p>
+          ) : (
+            <DrillChart rows={rows} horizontal={false} metric={metric} avg={total / n} compare={compare} label={title} onPick={canDrill ? pick : undefined} />
+          )}
           {legend ? (
             <p className="flex gap-4 text-xs text-muted-foreground">
               <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-[3px] bg-primary" /> {legend[0]}</span>
@@ -540,10 +550,12 @@ function SalesByOutlet() {
           </Table>
           {!tableRows.length ? (
             <div className="px-4 py-12 text-center">
-              <p className="font-semibold">No outlets match these filters</p>
-              <Button variant="outline" className="mt-4" onClick={clearTable}>
-                Clear filters
-              </Button>
+              <p className="font-semibold">{atHour ? "No hours to show for this day" : "No outlets match these filters"}</p>
+              {atHour ? null : (
+                <Button variant="outline" className="mt-4" onClick={clearTable}>
+                  Clear filters
+                </Button>
+              )}
             </div>
           ) : null}
         </div>

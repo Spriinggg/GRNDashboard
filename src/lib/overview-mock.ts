@@ -3,7 +3,7 @@
 // When the backend is ready, replace the row builders at the bottom with queries and keep the Row shape.
 import { SHOW_SAMPLE } from "@/lib/flags";
 import { outletLocations, type Region } from "@/lib/outlet-locations";
-import { realDayTotal, salesVersion } from "@/lib/real-sales";
+import { realDayTotal, realHours, salesVersion } from "@/lib/real-sales";
 
 export type Metric = "sales" | "pizzas";
 export type Level = "network" | "outlet" | "month" | "day";
@@ -18,7 +18,7 @@ export const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export { REGION_LABEL } from "@/lib/outlet-locations";
 
 const HOURS = Array.from({ length: 13 }, (_, i) => i + 10); // 10am to 10pm
-export const hourLabel = (h: number) => (h === 12 ? "12pm" : h > 12 ? `${h - 12}pm` : `${h}am`);
+export const hourLabel = (h: number) => (h === 0 ? "12am" : h === 12 ? "12pm" : h > 12 ? `${h - 12}pm` : `${h}am`);
 
 // A small deterministic random number in [0, 1) for a given text.
 export function rnd(s: string): number {
@@ -180,6 +180,19 @@ export function hourRows(name: string, m: number, d: number, metric: Metric): Ro
   const vals = hourSales(o, m, d);
   const peak = [...vals].sort((a, b) => b - a)[2] ?? 0;
   return finish(HOURS.map((h, i) => ({ key: String(h), label: hourLabel(h), value: conv(o, metric, vals[i]), delta: null, fc: null, strong: vals[i] >= peak })));
+}
+
+// The hours of one day from the real Grab, Shopee and FoodPanda orders (the only files that name a time of day). It lists the hours from the first
+// to the last that had an order, so a quiet hour between them shows as 0. An empty list means no file with order times was uploaded.
+export function realHourRows(name: string, m: number, d: number): Row[] {
+  const hrs = realHours(name, m, d);
+  if (!hrs) return [];
+  const first = hrs.findIndex((v) => v > 0);
+  if (first < 0) return [];
+  const last = hrs.length - 1 - [...hrs].reverse().findIndex((v) => v > 0);
+  const vals = hrs.slice(first, last + 1);
+  const peak = [...vals].sort((a, b) => b - a)[2] ?? 0;
+  return finish(vals.map((v, i) => ({ key: String(first + i), label: hourLabel(first + i), value: v, delta: null, fc: null, strong: v >= peak })));
 }
 
 // ---- Trend by month, for the line chart ---------------------------------------------------------------------------

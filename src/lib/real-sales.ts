@@ -16,6 +16,8 @@ const num = (v: string | null | undefined) => (v == null ? 0 : Number(v) || 0);
 
 // outlet key (norm of the name) -> month * 100 + day -> channels
 let index = new Map<string, Map<number, RealDay>>();
+// The same keys -> net sales of each hour 0 to 23, from the files that name a time of day (Grab, Shopee and the FoodPanda order export).
+let hoursIndex = new Map<string, Map<number, number[]>>();
 let version = 0;
 
 /** Changes whenever the uploaded figures change, so a page can tell its remembered results are old. */
@@ -26,9 +28,25 @@ const keyOf = (m: number, d: number) => m * 100 + d;
 /** Rebuilds the figures from the store. Returns the new version. */
 export function setRealSales(store: Store): number {
   const next = new Map<string, Map<number, RealDay>>();
+  const nextHours = new Map<string, Map<number, number[]>>();
   for (const day of Object.values(store)) {
     const [dd, mm, yyyy] = day.date.split("/").map(Number);
     if (yyyy !== YEAR || !mm || !dd) continue;
+    // The hours of Grab, Shopee and FoodPanda orders, added together for the day.
+    const hrs = Array.from({ length: 24 }, () => 0);
+    let hasHours = false;
+    for (const key of ["grab", "shopee", "panda"] as const) {
+      for (const [h, v] of Object.entries(day.platforms?.[key]?.hours ?? {})) {
+        hrs[+h] += num(v.netSales);
+        hasHours = true;
+      }
+    }
+    if (hasHours) {
+      const hk = norm(day.outlet);
+      let hd = nextHours.get(hk);
+      if (!hd) nextHours.set(hk, (hd = new Map()));
+      hd.set(keyOf(mm - 1, dd), hrs);
+    }
     const rec: RealDay = {};
     const p = day.platforms;
     const ch = day.channels;
@@ -48,7 +66,7 @@ export function setRealSales(store: Store): number {
         adjust: num(a.adjustments),
       };
     };
-    // The delivery platforms: the detailed figures when a Grab or Shopee file was read, else the single figure of the older reader.
+    // The delivery platforms: the detailed figures when a Grab, Shopee or FoodPanda file was read, else the single figure of the older reader.
     for (const key of ["grab", "shopee", "apps", "panda"] as const) {
       const target: RealChannel = key === "apps" ? "app" : key;
       const full = slice(p?.[key]);
@@ -68,8 +86,12 @@ export function setRealSales(store: Store): number {
     days.set(keyOf(mm - 1, dd), rec);
   }
   index = next;
+  hoursIndex = nextHours;
   return ++version;
 }
+
+/** Net sales of each hour (0 to 23) of one day from the Grab, Shopee and FoodPanda orders, or null when no file with order times was uploaded for it. */
+export const realHours = (outlet: string, m: number, d: number): number[] | null => hoursIndex.get(norm(outlet))?.get(keyOf(m, d)) ?? null;
 
 /** True when any day of this outlet has uploaded sales. */
 export const hasRealSales = (outlet: string) => index.has(norm(outlet));

@@ -93,7 +93,7 @@ Every table or list has four things: **search**, **filter**, **sorting** and **p
 One card holds the filters: a search box and boxed `FilterSelect` dropdowns on one row, an optional extra row (the channel toggles on Sales by channel), then a chip for every filter that is on with "Clear all". Never use a native `<select>`. The shared pieces are in `src/components/sales-ui.tsx` (`FilterBar`, `FilterSearch`, `Chip`) and `filter-select.tsx`.
 
 ### 6.5 Drill-down (Built, Sales by outlet)
-A chart can open the next level when a bar is clicked: all outlets, then one outlet by month, then a month by day, then a day by hour. Rules:
+A chart can open the next level when a bar is clicked: all outlets, then one outlet by month, then a month by day, then a day by hour. (1 Dec 2026: the hour level uses real data only. It shows the net sales of Grab, Shopee and FoodPanda orders by the hour in their "Created On", "Complete Time" and "Order received at" columns, the only files with a time of day. The two FoodPanda files are merged, not replaced: the financial document's money is kept and the order export adds the hours. Walk-in and App sales have no time and are not in it. A day without such orders shows a short message. Files uploaded before hours were kept must be uploaded again.) Rules:
 - A breadcrumb shows the path and every earlier step is a button. A Back button and the Escape key go up one level.
 - The bars, the Top 10 list and the table rows all open the same next level.
 - The last level is not clickable and says so.
@@ -134,9 +134,9 @@ The map card is shared by Outlets, Count & GRN and the Dashboard (`src/component
 - **Escape** clears the chosen outlet on pages where the choice can be let go (Outlets, Count & GRN). The first Escape clears typed search text. It does nothing while a dialog or sheet is open.
 
 ### 6.23 Food variance, one outlet and one day (Restored, 28 Nov 2026)
-`/variance/day`, the original view of this app, brought back before merging into `main` because the redesign had left it out. It reads the **real files** and is reached from the sidebar: Food variance now opens into **All outlets** (the network view, still sample data) and **One outlet and day** (this page, with the number of items that need checking as a badge).
+`/variance/day`, the original view of this app, brought back before merging into `main` because the redesign had left it out. It reads the **real files** and is reached from the sidebar: Food variance now opens into **All outlets** (the network view, now read from the real stock count files, 1 Dec 2026) and **One outlet and day** (this page, with the number of items that need checking as a badge).
 
-- **Outlet and day** are chosen in the top bar, the same selectors as Count & GRN. The filters (status and category) live in the address (`?st=crit`, `?cat=FOOD`), so a filtered view can be shared as a link.
+- **Outlet and day** are chosen in the filter card at the head of the page, next to the search box, status and category, the same layout as the other pages (1 Dec 2026: they used to sit in the top bar). The status and category filters live in the address (`?st=crit`, `?cat=FOOD`), so a filtered view can be shared as a link.
 - **Summary strip:** items that need checking, critical items (short by RM 50 or more) and items on target (within RM 10). Each is a button that filters the table.
 - **The day:** the day's food variance in ringgit (green if positive, red if negative), food only, total shortfall and sales, then a bar chart of the biggest variances. Click a bar to open the item. Next to it, **food cost against the ideal**, today and week to date. It needs the sales file and the stock movement file, and says so when one is missing.
 - **Items table** with search, status and category filters, sorting and paging. Click an item (or its name) to open the **item detail**: expected against counted, and the movement timeline of the day (received, deducted by sales, stock count adjustments).
@@ -237,7 +237,9 @@ One button, **Open the dashboard**, switches to the outlet and goes to the Dashb
 - **Link to Profit & loss:** when the payroll report is added, the Labour cost line there fills in and operating profit appears.
 - The old page is kept at `reference/labour-real-data-page.tsx.txt`.
 
-### 6.12 Food variance page (Built on sample data, 27 Nov 2026)
+### 6.12 Food variance page (Built on sample data, 27 Nov 2026; connected to the real stock counts, 1 Dec 2026)
+**Update 1 Dec 2026:** the page no longer uses generated figures. `src/lib/variance-real.ts` builds the grid from the saved days (the same list Count & GRN uses): every counted item of every outlet and day, its value short or over, the trust figures, and food cost from the days that have both the sales and the movement file. The period dropdown became the usual Days filter (calendar, presets, weekdays or weekends), and the comparison with the days before shows only for a closed range. With no stock count in the dates it shows an empty state with a link to Upload. The Dashboard card for Food variance and `variance-mock.ts` are unchanged.
+
 `/variance`, rebuilt from one outlet on one day into a view of the whole network. Variance is what the count found against what the system expects. A day is **short** of an item when it is RM 10 or more under, and the figures count only days that were counted.
 
 - **Cross-filtering, the Tableau idea.** Click an outlet bar and the item chart, the figures, the trend and the table narrow to that outlet. Click an item bar and everything narrows to that item. Do both and the page is about one item at one outlet. The chosen bar stays strong and the others fade, a chip in the filter card names each choice, and clicking a bar again lets go. The outlet chart is not narrowed by the outlet chosen, and the item chart is not narrowed by the item chosen, so the bar you clicked stays in view.

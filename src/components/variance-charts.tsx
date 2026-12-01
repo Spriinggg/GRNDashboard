@@ -55,7 +55,7 @@ export function ShortBars({ rows, hasSelection, onPick, label, noun }: { rows: S
   );
 }
 
-export type DayPoint = { label: string; sub: string; short: number; net: number; pct: number };
+export type DayPoint = { label: string; sub: string; short: number; net: number; pct: number | null };
 
 // What was short on each day, as columns, and that as a share of the day's sales, as a line.
 export function DayTrend({ data, label }: { data: DayPoint[]; label: string }) {
@@ -78,7 +78,7 @@ export function DayTrend({ data, label }: { data: DayPoint[]; label: string }) {
                   <p className="mb-1 font-semibold">{d.label} <span className="font-normal text-muted-foreground">{d.sub}</span></p>
                   <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Short</span><b className="font-semibold">{fmtFull("sales", d.short)}</b></p>
                   <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Net of what was over</span><b className="font-semibold">{d.net < 0 ? "−" : ""}{fmtFull("sales", Math.abs(d.net))}</b></p>
-                  <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Share of sales</span><b className="font-semibold">{d.pct.toFixed(2)}%</b></p>
+                  <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Share of sales</span><b className="font-semibold">{d.pct === null ? "No sales file" : `${d.pct.toFixed(2)}%`}</b></p>
                 </div>
               );
             }}
