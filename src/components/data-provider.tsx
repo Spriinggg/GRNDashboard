@@ -28,6 +28,18 @@ const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const WINDOW_DAYS = 7;
 // A few ids go in one request. More than this, one request asks for the whole range of dates instead, so the address never gets too long.
 const CHUNK = 60;
+// Supabase returns at most 1000 rows to one request, and says nothing when it cuts a longer answer short. So a list that can run past
+// that is read page by page, in a fixed order, until a page comes back short.
+const PAGE = 1000;
+async function readAllPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await page(from, from + PAGE - 1);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if ((data?.length ?? 0) < PAGE) return rows;
+  }
+}
 const isoMinus = (iso: string, days: number) => {
   const d = new Date(`${iso}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - days);
@@ -156,9 +168,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         if (want.length > CHUNK && isos.length === want.length) {
           const from = isos.reduce((a, b) => (a < b ? a : b));
           const to = isos.reduce((a, b) => (a > b ? a : b));
-          const { data, error } = await supabase.from("datasets").select("id,data").gte("date_iso", from).lte("date_iso", to);
-          if (error) throw error;
-          got.push(...(data || []));
+          got.push(...(await readAllPages((a, b) => supabase!.from("datasets").select("id,data").gte("date_iso", from).lte("date_iso", to).order("id").range(a, b))));
         } else {
           for (let i = 0; i < want.length; i += CHUNK) {
             const { data, error } = await supabase.from("datasets").select("id,data").in("id", want.slice(i, i + CHUNK));
@@ -206,10 +216,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     (async () => {
       try {
-        const { data: idx, error } = await supabase!.from("datasets").select("id,outlet_key,date_iso");
-        if (error) throw error;
+        const rows = await readAllPages<{ id: string; outlet_key: string | null; date_iso: string | null }>((a, b) => supabase!.from("datasets").select("id,outlet_key,date_iso").order("id").range(a, b));
         if (!alive) return;
-        const rows = (idx || []) as { id: string; outlet_key: string | null; date_iso: string | null }[];
         const map = new Map<string, { ok: string; iso: string }>();
         const latest = new Map<string, { id: string; iso: string }>();
         const always: string[] = [CL_ID];
