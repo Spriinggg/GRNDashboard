@@ -49,7 +49,7 @@ export function setRealSales(store: Store): number {
       };
     };
     // The delivery platforms: the detailed figures when a Grab or Shopee file was read, else the single figure of the older reader.
-    for (const key of ["grab", "shopee", "apps"] as const) {
+    for (const key of ["grab", "shopee", "apps", "panda"] as const) {
       const target: RealChannel = key === "apps" ? "app" : key;
       const full = slice(p?.[key]);
       if (full) rec[target] = full;
@@ -58,7 +58,6 @@ export function setRealSales(store: Store): number {
         rec[target] = { ...empty(), gross: net, net };
       }
     }
-    if (ch?.panda) rec.panda = { ...empty(), gross: ch.panda, net: ch.panda };
     // POS: the sales of the day's Product Sales Listing.
     const pos = day.sales?.net ?? ch?.walkin;
     if (pos) rec.walkin = { ...empty(), gross: pos, net: pos };

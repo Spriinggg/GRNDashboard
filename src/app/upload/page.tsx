@@ -33,7 +33,7 @@ const SOURCES: { kind: Kind; title: string; hint: string; accept: string; requir
   { kind: "stockcount", title: "Stock count", hint: "Stock Count Raw Materials, AM and PM, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.nCounts },
   { kind: "movement", title: "Stock movement", hint: "Movement Details Raw Materials, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.mv },
   { kind: "grn", title: "GRN, goods received", hint: "Goods Received Note, .pdf", accept: ".pdf", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.grns?.length },
-  { kind: "channels", title: "Sales by channel", hint: "App, Grab or Shopee export, .xlsx or .csv", accept: ".csv,.xlsx,.xls", required: false, logo: { type: "channels" }, loaded: (d) => !!d.channels },
+  { kind: "channels", title: "Sales by channel", hint: "App, Grab, Shopee or FoodPanda export, .xlsx or .csv", accept: ".csv,.xlsx,.xls", required: false, logo: { type: "channels" }, loaded: (d) => !!(d.channels || d.platforms) },
   { kind: "checklist", title: "Checklists", hint: "Checklist Reports, .xlsx", accept: ".xlsx,.xls", required: false, logo: { type: "img", src: "/logos/treeams.png", name: "TreeAMS" }, loaded: () => false },
 ];
 const CHANNEL_LOGOS = CHANNELS.filter((c) => c.key !== "walkin");
@@ -141,7 +141,7 @@ export default function Upload() {
       Object.keys(store)
         .map((key) => {
           const d = store[key];
-          const [sales, channels, count, movement, grn] = [!!d.sales, !!d.channels, !!d.nCounts, !!d.mv, !!d.grns?.length];
+          const [sales, channels, count, movement, grn] = [!!d.sales, !!(d.channels || d.platforms), !!d.nCounts, !!d.mv, !!d.grns?.length];
           return { key, outlet: d.outlet, date: d.date, iso: toIsoDate(d.date), sample: d.sample, sales, channels, count, movement, grn, complete: sales && count && movement && grn, items: d.items?.length ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", files: d.files ?? [] };
         })
         .sort((a, b) => dKey(b.date) - dKey(a.date) || a.outlet.localeCompare(b.outlet)),

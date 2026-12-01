@@ -6,7 +6,7 @@ import { ensure } from "./parse";
 import type { PlatformParse } from "./platform-import";
 import type { Store } from "./types";
 
-const SLOT = { Grab: "grab", Shopee: "shopee", Apps: "apps" } as const;
+const SLOT = { Grab: "grab", Shopee: "shopee", Apps: "apps", FoodPanda: "panda" } as const;
 // The date format the store uses is DD/MM/YYYY.
 const ddmmyyyy = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const monthOf = (ddmm: string) => `${ddmm.slice(6, 10)}-${ddmm.slice(3, 5)}`;
@@ -22,7 +22,7 @@ export function ingestPlatform(store: Store, p: PlatformParse): string[] {
     const day = ensure(store, key, d.outlet, date);
     (day.platforms = day.platforms || {})[slot] = { records: d.records, amounts: d.amounts };
     // The older single figure per channel stays in step, so the pages that read it keep working.
-    if ((slot === "grab" || slot === "shopee") && d.amounts.netSales !== null) (day.channels = day.channels || {})[slot] = Number(d.amounts.netSales);
+    if ((slot === "grab" || slot === "shopee" || slot === "panda") && d.amounts.netSales !== null) (day.channels = day.channels || {})[slot] = Number(d.amounts.netSales);
     fresh.add(key);
     outlets.add(norm(d.outlet));
     keys.push(key);
@@ -30,7 +30,7 @@ export function ingestPlatform(store: Store, p: PlatformParse): string[] {
   for (const [key, day] of Object.entries(store)) {
     if (fresh.has(key) || !day.platforms?.[slot] || !outlets.has(day.ok) || monthOf(day.date) !== p.month) continue;
     delete day.platforms[slot];
-    if (day.channels && (slot === "grab" || slot === "shopee")) delete day.channels[slot];
+    if (day.channels && (slot === "grab" || slot === "shopee" || slot === "panda")) delete day.channels[slot];
     keys.push(key);
   }
   return keys;

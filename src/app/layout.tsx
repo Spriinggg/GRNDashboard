@@ -9,7 +9,6 @@ import { ItemSheet } from "@/components/item-sheet";
 import { SiteFooter } from "@/components/site-footer";
 import { SystemNotices } from "@/components/system-notices";
 import { Toaster } from "@/components/ui/sonner";
-import { ThemeProvider } from "@/components/theme-provider";
 import { TopBar } from "@/components/top-bar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 
@@ -24,9 +23,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${sans.variable} ${display.variable} h-full antialiased`}>
+    <html lang="en" className={`${sans.variable} ${display.variable} h-full antialiased`}>
       <body className="min-h-full">
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           <AuthProvider>
           <DataProvider>
             <SidebarProvider>
@@ -42,7 +40,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </AuthProvider>
           <Toaster />
           <SystemNotices />
-        </ThemeProvider>
       </body>
     </html>
   );
