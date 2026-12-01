@@ -6,6 +6,7 @@ import { Suspense, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FoodCostBars, VarianceBars } from "@/components/charts";
 import { useData } from "@/components/data-provider";
+import { DayPicker } from "@/components/day-picker";
 import { FilterSearchSelect, FilterSelect } from "@/components/filter-select";
 import { ItemStatus } from "@/components/item-status";
 import { Kpis } from "@/components/kpi-strip";
@@ -17,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { useTableView } from "@/hooks/use-table-view";
-import { RANK, RM, RM2, cap, datesFor, fmtD, money, outletsOf, signTone, statusOf, totVar, weekToDate } from "@/lib/calc";
+import { RANK, RM, RM2, cap, datesFor, fmtD, money, outletsOf, signTone, statusOf, toIsoDate, totVar, weekToDate } from "@/lib/calc";
 import { cn } from "@/lib/utils";
 
 // The original view of this app, kept as it was: one outlet and one day, from the real files. Every counted item against what the
@@ -54,11 +55,9 @@ function DayVariance() {
     const os = outletsOf(store);
     return Object.keys(os).map((ok) => ({ value: ok, label: os[ok].name, meta: `${os[ok].dates.length}d` }));
   }, [store]);
-  const dayOptions = useMemo(
-    () =>
-      (curO ? datesFor(store, curO).slice().reverse() : []).map((x) => ({ value: x, label: fmtD(x) })),
-    [store, curO],
-  );
+  // The days this outlet has, as dates for the calendar, and back to the store's own text for a day picked on it.
+  const dateOfIso = useMemo(() => new Map((curO ? datesFor(store, curO) : []).map((x) => [toIsoDate(x), x])), [store, curO]);
+  const dayIsos = useMemo(() => [...dateOfIso.keys()], [dateOfIso]);
 
   const items = useMemo(() => d?.items ?? [], [d]);
   // The original order is the largest shortfall first.
@@ -161,7 +160,7 @@ function DayVariance() {
       >
         <FilterSearch value={query} onChange={setQuery} placeholder="Search items" />
         <FilterSearchSelect label="Outlet" value={curO ?? ""} onChange={setOutlet} options={outletOptions} searchPlaceholder="Search outlets" />
-        <FilterSelect boxed label="Day" value={curD ?? ""} onChange={setDate} options={dayOptions} />
+        <DayPicker label="Day" value={curD ? toIsoDate(curD) : ""} available={dayIsos} onChange={(iso) => setDate(dateOfIso.get(iso) ?? "")} />
         <FilterSelect
           boxed
           label="Status"

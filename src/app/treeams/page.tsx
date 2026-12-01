@@ -3,6 +3,7 @@
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useData } from "@/components/data-provider";
+import { DateRangeFilter } from "@/components/date-range-filter";
 import { FilterSelect } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
 import { PageHeader } from "@/components/page-header";
@@ -18,6 +19,8 @@ import { useTableView } from "@/hooks/use-table-view";
 import { CTYPES, CTYPE_LABEL, TARGET } from "@/lib/treeams-mock";
 import type { CType } from "@/lib/treeams-mock";
 import { aggregate, byDay, byWeekday, datesOf, gridOf, heatByOutlet, heatByType, pctOf, periodsOf } from "@/lib/treeams-real";
+import { fromIso, isOpen, spanText } from "@/lib/date-span";
+import type { DateSpan } from "@/lib/date-span";
 import { cn } from "@/lib/utils";
 
 type TState = "all" | "under" | "on";
@@ -58,6 +61,7 @@ export default function Treeams() {
 
 function TreeamsView({ checklist, dates }: { checklist: ReturnType<typeof useData>["checklist"]; dates: string[] }) {
   const [periodKey, setPeriodKey] = useState("all");
+  const [custom, setCustom] = useState<DateSpan | null>(null); // dates picked on the calendar, instead of a ready-made period
   const [ctype, setCtype] = useState<"all" | CType>("all");
   const [q, setQ] = useState("");
   // Selecting an outlet makes the whole page about it.
@@ -67,7 +71,15 @@ function TreeamsView({ checklist, dates }: { checklist: ReturnType<typeof useDat
   const [tstart, setTstart] = useState<TStart>("all");
 
   const periods = useMemo(() => periodsOf(dates), [dates]);
-  const pd = periods.find((p) => p.key === periodKey) ?? periods[0];
+  const last = dates[dates.length - 1];
+  const cut = (to: string) => (to > last ? last : to); // a month ends on its 31st in the list, so cut it to the last day with data
+  const presets = useMemo(() => periods.map((p) => ({ key: p.key, label: p.label, span: { from: p.from, to: cut(p.to) } })), [periods]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pd = useMemo(() => (custom ? { key: "custom", label: spanText(custom), from: custom.from, to: custom.to } : (periods.find((p) => p.key === periodKey) ?? periods[0])), [custom, periods, periodKey]);
+  const pickDates = (s: DateSpan) => {
+    const hit = isOpen(s) ? presets[0] : presets.find((p) => p.span.from === s.from && p.span.to === s.to);
+    setCustom(hit ? null : s);
+    if (hit) setPeriodKey(hit.key);
+  };
   const g = useMemo(() => gridOf(checklist, pd), [checklist, pd]);
   const types = useMemo<CType[]>(() => (ctype === "all" ? CTYPES : [ctype]), [ctype]);
   const needle = q.trim().toLowerCase();
@@ -161,6 +173,7 @@ function TreeamsView({ checklist, dates }: { checklist: ReturnType<typeof useDat
 
   const reset = () => {
     setPeriodKey("all");
+    setCustom(null);
     setCtype("all");
     setQ("");
     setSelO(null);
@@ -196,7 +209,7 @@ function TreeamsView({ checklist, dates }: { checklist: ReturnType<typeof useDat
 
       <FilterBar
         active={[
-          ...(pd.key !== "all" ? [{ key: "period", label: `Period: ${pd.label}`, onClear: () => setPeriodKey("all") }] : []),
+          ...(pd.key !== "all" ? [{ key: "period", label: `Dates: ${pd.label}`, onClear: () => pickDates({ from: "", to: "" }) }] : []),
           ...(ctype !== "all" ? [{ key: "type", label: `Checklist: ${CTYPE_LABEL[ctype]}`, onClear: () => setCtype("all") }] : []),
           ...(q ? [{ key: "q", label: `Outlet: “${q}”`, onClear: () => setQ("") }] : []),
         ]}
@@ -204,7 +217,7 @@ function TreeamsView({ checklist, dates }: { checklist: ReturnType<typeof useDat
         summary={`${sel !== null ? nameOf(sel) : `${rows.length} outlets`} · ${pd.label} · ${ctype === "all" ? "all checklists" : CTYPE_LABEL[ctype].toLowerCase()}`}
       >
         <FilterSearch value={q} onChange={setQ} placeholder="Search outlets" />
-        <FilterSelect boxed label="Period" value={pd.key} onChange={setPeriodKey} options={periods.map((p) => ({ value: p.key, label: p.label }))} />
+        <DateRangeFilter label="Dates" value={{ from: pd.from, to: cut(pd.to) }} onChange={pickDates} min={fromIso(dates[0])} max={fromIso(last)} presets={presets} />
         <FilterSelect boxed label="Checklist" value={ctype} onChange={(v) => setCtype(v as "all" | CType)} options={TYPE_OPTIONS} />
       </FilterBar>
 

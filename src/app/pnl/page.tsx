@@ -5,6 +5,7 @@ import { SHOW_SAMPLE } from "@/lib/flags";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { fmtDelta, fmtFull } from "@/components/drill-chart";
+import { DateRangeFilter } from "@/components/date-range-filter";
 import { FilterSelect } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
 import { LoadingDays } from "@/components/loading-days";
@@ -17,11 +18,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { useTableView } from "@/hooks/use-table-view";
-import { PERIODS, REGION_LABEL, periodOf } from "@/lib/overview-mock";
+import { PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, periodKeyOfSpan, periodOf, spanOfRanges } from "@/lib/overview-mock";
 import type { PeriodKey } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 import { BASIS_LABEL, costOf, grossOf, marginOf, pnlOne, pnlTrend, pnlView } from "@/lib/pnl-mock";
 import type { Basis, OutletPnl } from "@/lib/pnl-mock";
+import { isOpen } from "@/lib/date-span";
 import { cn } from "@/lib/utils";
 
 const pc = (v: number, of: number) => (of ? `${((v / of) * 100).toFixed(1)}%` : "0%");
@@ -165,7 +167,7 @@ function ProfitAndLoss() {
 
       <FilterBar
         active={[
-          ...(period !== "mtd" ? [{ key: "period", label: `Period: ${pd.label}`, onClear: () => setPeriod("mtd") }] : []),
+          ...(period !== "mtd" ? [{ key: "period", label: `Dates: ${pd.label}`, onClear: () => setPeriod("mtd") }] : []),
           ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
           ...(q ? [{ key: "q", label: `Outlet: “${q}”`, onClear: () => setQ("") }] : []),
           ...(basis !== "grn" ? [{ key: "basis", label: `Cost of food: ${BASIS_LABEL[basis]}`, onClear: () => setBasis("grn") }] : []),
@@ -174,7 +176,7 @@ function ProfitAndLoss() {
         summary={`${outlet ? outlet : `${view.rows.length} outlets`} · ${pd.label} · cost of food is ${BASIS_LABEL[basis].toLowerCase()}`}
       >
         <FilterSearch value={q} onChange={setQ} placeholder="Search outlets" />
-        <FilterSelect boxed label="Period" value={period} onChange={setPeriod} options={PERIODS.map((x) => ({ value: x.key, label: x.label }))} />
+        <DateRangeFilter label="Dates" value={spanOfRanges(pd.ranges)} onChange={(s) => setPeriod(isOpen(s) ? "mtd" : periodKeyOfSpan(s))} min={PERIOD_MIN} max={PERIOD_MAX} presets={PERIOD_PRESETS} />
         <FilterSelect boxed label="Region" value={region} onChange={(v) => setRegion(v as "all" | Region)} options={[{ value: "all", label: "All regions" }, ...(Object.keys(REGION_LABEL) as Region[]).map((r) => ({ value: r, label: REGION_LABEL[r] }))]} />
         <FilterSelect boxed label="Cost of food" value={basis} onChange={setBasis} options={BASIS_OPTIONS} />
       </FilterBar>

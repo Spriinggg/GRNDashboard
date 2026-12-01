@@ -3,6 +3,8 @@
 // When the backend is ready, replace the row builders at the bottom with queries and keep the Row shape.
 import { SHOW_SAMPLE } from "@/lib/flags";
 import { outletLocations, type Region } from "@/lib/outlet-locations";
+import { fromIso, spanText, toIso } from "@/lib/date-span";
+import type { DateSpan } from "@/lib/date-span";
 import { realDayTotal, realHours, salesVersion } from "@/lib/real-sales";
 
 export type Metric = "sales" | "pizzas";
@@ -102,7 +104,57 @@ export const PERIODS: Period[] = [
     return { key: `m${m}`, label: `${MONTHS[m]} ${YEAR}`, prevLabel: m > 0 ? MONTHS[m - 1] : "", ranges: [whole(m)], prev: m > 0 ? [whole(m - 1)] : null };
   }),
 ];
-export const periodOf = (key: PeriodKey): Period => PERIODS.find((p) => p.key === key) ?? PERIODS[0];
+// ---- Dates chosen on a calendar -----------------------------------------------------------------------------------
+// A period can also be any dates picked on the calendar. Its key is "c:" and the two dates ("c:2026-11-03..2026-11-20"), so every function that
+// takes a period key works for it without change. Its earlier period is the same number of days ending the day before, or none when that
+// would start before 1 Jan. The data runs from 1 Jan to the latest day (LAST_M, LAST_D), so a pick beyond it is cut to it.
+export const PERIOD_MIN = new Date(YEAR, 0, 1);
+export const PERIOD_MAX = new Date(YEAR, LAST_M, LAST_D);
+const isoOf = (m: number, d: number) => `${YEAR}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+
+/** The first and last day of a list of month ranges, as a date span. */
+export function spanOfRanges(ranges: Range[]): DateSpan {
+  if (!ranges.length) return { from: "", to: "" };
+  const first = ranges.reduce((a, r) => (r[0] * 100 + r[1] < a[0] * 100 + a[1] ? r : a));
+  const last = ranges.reduce((a, r) => (r[0] * 100 + r[2] > a[0] * 100 + a[2] ? r : a));
+  return { from: isoOf(first[0], first[1]), to: isoOf(last[0], last[2]) };
+}
+
+/** A date span cut to the days that have data and split by month. */
+export function rangesOfSpan(s: DateSpan): Range[] {
+  const from = fromIso(s.from);
+  const to = fromIso(s.to);
+  const a = from < PERIOD_MIN ? PERIOD_MIN : from;
+  const b = to > PERIOD_MAX ? PERIOD_MAX : to;
+  if (a > b) return [];
+  const out: Range[] = [];
+  for (let m = a.getMonth(); m <= b.getMonth(); m++) out.push([m, m === a.getMonth() ? a.getDate() : 1, m === b.getMonth() ? b.getDate() : dim(m)]);
+  return out;
+}
+
+export const customKey = (s: DateSpan): PeriodKey => `c:${s.from}..${s.to}`;
+const customCache = new Map<string, Period>(); // the same object each time, so a page's useMemo on the period does not run again
+function customPeriod(key: PeriodKey): Period {
+  const hit = customCache.get(key);
+  if (hit) return hit;
+  const [from, to] = key.slice(2).split("..");
+  const a = fromIso(from);
+  const n = Math.round((fromIso(to).getTime() - a.getTime()) / 86_400_000) + 1;
+  const prevTo = new Date(a.getFullYear(), a.getMonth(), a.getDate() - 1);
+  const prevFrom = new Date(prevTo.getFullYear(), prevTo.getMonth(), prevTo.getDate() - (n - 1));
+  const prevSpan = { from: toIso(prevFrom), to: toIso(prevTo) };
+  const prev = prevFrom >= PERIOD_MIN ? rangesOfSpan(prevSpan) : [];
+  const p: Period = { key, label: spanText({ from, to }), prevLabel: prev.length ? spanText(prevSpan) : "", ranges: rangesOfSpan({ from, to }), prev: prev.length ? prev : null };
+  customCache.set(key, p);
+  return p;
+}
+
+export const periodOf = (key: PeriodKey): Period => (key.startsWith("c:") ? customPeriod(key) : (PERIODS.find((p) => p.key === key) ?? PERIODS[0]));
+
+/** The periods above as dates, for a calendar's quick buttons. */
+export const PERIOD_PRESETS = PERIODS.map((p) => ({ key: p.key, label: p.label, span: spanOfRanges(p.ranges) }));
+/** The key for dates picked on the calendar: a ready-made period when they are exactly its dates, otherwise a custom one. */
+export const periodKeyOfSpan = (s: DateSpan): PeriodKey => PERIOD_PRESETS.find((p) => p.span.from === s.from && p.span.to === s.to)?.key ?? customKey(s);
 
 const rangeValue = (o: Profile, ranges: Range[], metric: Metric) => ranges.reduce((s, [m, a, b]) => s + conv(o, metric, sumDays(o, m, a, b)), 0);
 function rangeFc(o: Profile, ranges: Range[]): number | null {
