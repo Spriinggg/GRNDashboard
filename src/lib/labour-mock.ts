@@ -3,7 +3,8 @@
 // the same outlets and daily sales as the other pages (overview-mock.ts). Replace the builders with queries later and
 // keep the shapes.
 import { SHOW_SAMPLE } from "@/lib/flags";
-import { DOW, LAST_D, LAST_M, MONTHS, OUTLETS, hourRows, rnd, sumDays } from "@/lib/overview-mock";
+import { DOW, LAST_D, LAST_M, MONTHS, OUTLETS, customKey, hourRows, periodOf, rnd, spanOfRanges, sumDays } from "@/lib/overview-mock";
+import type { DateSpan } from "@/lib/date-span";
 import type { Profile, Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 
@@ -33,7 +34,21 @@ export const LPERIODS: LPeriod[] = [
   { key: "mtd", label: `Month to date (${MONTHS[LAST_M]})`, prevLabel: "same days in Oct", ranges: [[LAST_M, 1, LAST_D]], prev: [[LAST_M - 1, 1, LAST_D]] },
   { key: "oct", label: "October 2026", prevLabel: "September", ranges: [[LAST_M - 1, 1, 31]], prev: [[LAST_M - 2, 1, 30]] },
 ];
-export const lPeriodOf = (key: string) => LPERIODS.find((p) => p.key === key) ?? LPERIODS[1];
+// Dates picked on a calendar give a period of their own (see periodOf). It has no earlier period when the same number of days before would start before 1 Jan.
+const lCustom = new Map<string, LPeriod>();
+export const lPeriodOf = (key: string): LPeriod => {
+  if (!key.startsWith("c:")) return LPERIODS.find((p) => p.key === key) ?? LPERIODS[1];
+  let hit = lCustom.get(key);
+  if (!hit) {
+    const p = periodOf(key);
+    hit = { key, label: p.label, prevLabel: p.prevLabel, ranges: p.ranges, prev: p.prev ?? [] };
+    lCustom.set(key, hit);
+  }
+  return hit;
+};
+/** The periods above as dates, for a calendar's quick buttons, and the key for dates picked on it. */
+export const LPERIOD_PRESETS = LPERIODS.map((p) => ({ key: p.key, label: p.label, span: spanOfRanges(p.ranges) }));
+export const lPeriodKeyOfSpan = (s: DateSpan): string => LPERIOD_PRESETS.find((p) => p.span.from === s.from && p.span.to === s.to)?.key ?? customKey(s);
 
 export type RoleDay = { hours: number; otHours: number; regular: number; ot: number; allow: number; employer: number };
 export type OutletDay = { sales: number; roles: Record<Role, RoleDay> };

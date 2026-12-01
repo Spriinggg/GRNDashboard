@@ -8,6 +8,7 @@ import { ChannelDonut, ChannelLogo } from "@/components/channel-parts";
 import { OutletChannelDrill } from "@/components/outlet-channel-drill";
 import { fmtDelta, fmtFull } from "@/components/drill-chart";
 import { DerivationExplorer } from "@/components/derivation-explorer";
+import { DateRangeFilter } from "@/components/date-range-filter";
 import { FilterSelect } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
 import { LoadingDays } from "@/components/loading-days";
@@ -21,9 +22,10 @@ import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components
 import { useTableView } from "@/hooks/use-table-view";
 import { CHANNELS, CHANNEL_KEYS, channelDays, channelTrend, channelView, feesOf, settlementOf } from "@/lib/channel-mock";
 import type { ChannelKey } from "@/lib/channel-mock";
-import { LAST_M, MONTHS, PERIODS, REGION_LABEL, YEAR, periodOf } from "@/lib/overview-mock";
+import { LAST_M, MONTHS, PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, YEAR, periodKeyOfSpan, periodOf, spanOfRanges } from "@/lib/overview-mock";
 import type { Metric, PeriodKey } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
+import { isOpen } from "@/lib/date-span";
 import { cn } from "@/lib/utils";
 
 type Measure = "sales" | "orders";
@@ -164,7 +166,7 @@ function SalesByChannel() {
           />
         }
         active={[
-          ...(period !== "mtd" ? [{ key: "period", label: `Period: ${pd.label}`, onClear: () => setPeriod("mtd") }] : []),
+          ...(period !== "mtd" ? [{ key: "period", label: `Dates: ${pd.label}`, onClear: () => setPeriod("mtd") }] : []),
           ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
           ...(q ? [{ key: "q", label: `Outlet: “${q}”`, onClear: () => setQ("") }] : []),
           ...(sel.length < CHANNEL_KEYS.length
@@ -204,7 +206,7 @@ function SalesByChannel() {
         summary={`${view.rows.length} outlets · ${selCh.length} of ${CHANNELS.length} channels · ${pd.label}`}
       >
         <FilterSearch value={q} onChange={setQ} placeholder="Search outlets" />
-        <FilterSelect boxed label="Period" value={period} onChange={setPeriod} options={PERIODS.map((p) => ({ value: p.key, label: p.label }))} />
+        <DateRangeFilter label="Dates" value={spanOfRanges(pd.ranges)} onChange={(s) => setPeriod(isOpen(s) ? "mtd" : periodKeyOfSpan(s))} min={PERIOD_MIN} max={PERIOD_MAX} presets={PERIOD_PRESETS} />
         <FilterSelect boxed label="Region" value={region} onChange={(v) => setRegion(v as "all" | Region)} options={[{ value: "all", label: "All regions" }, ...(Object.keys(REGION_LABEL) as Region[]).map((r) => ({ value: r, label: REGION_LABEL[r] }))]} />
         <FilterSelect boxed label="Measure" value={measure} onChange={setMeasure} options={[{ value: "sales", label: "Sales (RM)" }, { value: "orders", label: "Orders" }]} />
       </FilterBar>

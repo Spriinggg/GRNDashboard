@@ -11,6 +11,7 @@ import { PageHeader } from "@/components/page-header";
 import { LINE_LEAD, LINE_REST, TrendLines } from "@/components/sales-charts";
 import { SortHead, TablePagination } from "@/components/table-parts";
 import { useTableView } from "@/hooks/use-table-view";
+import { DateRangeFilter } from "@/components/date-range-filter";
 import { FilterSelect } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
 import { ChangeLegend, Chip, Delta, FilterBar, FilterSearch, Seg } from "@/components/sales-ui";
@@ -19,9 +20,10 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { DERIVED_LABEL, derivedRatio, deriveRowsFor } from "@/lib/channel-mock";
 import type { Derived } from "@/lib/channel-mock";
-import { IDEAL_FC, LAST_M, MONTHS, OUTLETS, PERIODS, REGION_LABEL, YEAR, dayLong, lastDay, monthRows, networkRows, outletRows, periodOf, realHourRows, trendRows } from "@/lib/overview-mock";
+import { IDEAL_FC, LAST_M, MONTHS, OUTLETS, PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, YEAR, dayLong, lastDay, monthRows, networkRows, outletRows, periodKeyOfSpan, periodOf, realHourRows, spanOfRanges, trendRows } from "@/lib/overview-mock";
 import type { Level, Metric, PeriodKey, Range, Row, TrendPoint } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
+import { isOpen } from "@/lib/date-span";
 import { cn } from "@/lib/utils";
 
 type Path = { outlet?: string; month?: number; day?: number };
@@ -326,7 +328,7 @@ function SalesByOutlet() {
       {level === "network" ? (
         <FilterBar
           active={[
-            ...(period !== "mtd" ? [{ key: "period", label: `Period: ${pd.label}`, onClear: () => setPeriod("mtd") }] : []),
+            ...(period !== "mtd" ? [{ key: "period", label: `Dates: ${pd.label}`, onClear: () => setPeriod("mtd") }] : []),
             ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
             ...(perf !== "all" ? [{ key: "perf", label: `Ranking: ${PERF.find((p) => p.value === perf)!.label}`, onClear: () => setPerf("all") }] : []),
             ...(fc !== "all" ? [{ key: "fc", label: `Food cost: over ideal`, onClear: () => setFc("all") }] : []),
@@ -336,7 +338,7 @@ function SalesByOutlet() {
           summary={`Showing ${rows.length} of ${OUTLETS.length} outlets · ${pd.label}`}
         >
           <FilterSearch value={q} onChange={setQ} placeholder="Search outlets" />
-          <FilterSelect boxed label="Period" value={period} onChange={setPeriod} options={PERIODS.map((p) => ({ value: p.key, label: p.label }))} />
+          <DateRangeFilter label="Dates" value={spanOfRanges(pd.ranges)} onChange={(s) => setPeriod(isOpen(s) ? "mtd" : periodKeyOfSpan(s))} min={PERIOD_MIN} max={PERIOD_MAX} presets={PERIOD_PRESETS} />
           <FilterSelect boxed label="Region" value={region} onChange={(v) => setRegion(v as "all" | Region)} options={[{ value: "all", label: "All regions" }, ...(Object.keys(REGION_LABEL) as Region[]).map((r) => ({ value: r, label: REGION_LABEL[r] }))]} />
           <FilterSelect boxed label="Ranking" value={perf} onChange={setPerf} options={PERF} />
           <FilterSelect boxed label="Food cost" value={fc} onChange={setFc} options={FC} />
