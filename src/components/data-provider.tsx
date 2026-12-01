@@ -253,7 +253,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // Saves the days to Supabase. Returns null when it worked, or the error so the caller can tell the person.
   const cloudSave = useCallback(async (s: Store, keys: Set<string>): Promise<unknown> => {
     if (!supabase) return null;
-    const ks = [...keys].filter((k) => s[k] && s[k].items && s[k].items!.length);
+    // A day is worth saving when it has stock items or platform figures. A day made by a Grab, Shopee, App or FoodPanda upload has
+    // no stock items, and it must still be saved. A day already saved is saved again, so a corrected platform file can clear it.
+    const ks = [...keys].filter((k) => s[k] && (s[k].items?.length || Object.keys(s[k].platforms ?? {}).length || indexRef.current.has(k)));
     if (!ks.length) {
       setCloud("synced");
       return null;
