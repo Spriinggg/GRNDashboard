@@ -192,7 +192,7 @@ function ProfitAndLoss() {
               : { key: "cost", count: "–", label: "cost of food · not read yet", note: "The GRN and the stock count are not read on this page yet." },
             !foodKnown
               ? { key: "gp", count: "–", label: "gross profit · waiting for cost of food", note: "Shown once the cost of food is read. Until then net sales less platform fees is not a profit." }
-              : { key: "gp", count: fmtFull("sales", gp), label: `gross profit · margin ${margin.toFixed(1)}%${pointsDelta !== null ? ` (${pointsDelta >= 0 ? "+" : "−"}${Math.abs(pointsDelta).toFixed(1)} points)` : ""}`, note: "Net sales less platform fees less the cost of food. Labour, rent and other costs are not in it yet.", tone: pointsDelta !== null && pointsDelta < -2 ? "danger" : undefined },
+              : { key: "gp", count: fmtFull("sales", gp), label: `gross profit · margin ${margin.toFixed(1)}%${pointsDelta !== null ? ` (${pointsDelta >= 0 ? "+" : "−"}${Math.abs(pointsDelta).toFixed(1)} points)` : ""}`, note: "Net sales less platform fees less the cost of food. Labour, rent and other costs are not in it yet.", sign: gp, tone: pointsDelta !== null && pointsDelta < -2 ? "danger" : undefined },
           ]}
         />
       </section>
