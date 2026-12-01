@@ -6,13 +6,14 @@ import { ArrowLeft, ChevronRight, MousePointerClick } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { DerivationExplorer } from "@/components/derivation-explorer";
 import { DrillChart, fmtDelta, fmtFull } from "@/components/drill-chart";
+import { LoadingDays } from "@/components/loading-days";
 import { PageHeader } from "@/components/page-header";
 import { LINE_LEAD, LINE_REST, TrendLines } from "@/components/sales-charts";
 import { SortHead, TablePagination } from "@/components/table-parts";
 import { useTableView } from "@/hooks/use-table-view";
 import { FilterSelect } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
-import { Chip, Delta, FilterBar, FilterSearch, Seg } from "@/components/sales-ui";
+import { ChangeLegend, Chip, Delta, FilterBar, FilterSearch, Seg } from "@/components/sales-ui";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
@@ -295,6 +296,7 @@ function SalesByOutlet() {
           </>
         }
       />
+      <LoadingDays />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="Drill-down path" className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm">
@@ -397,6 +399,7 @@ function SalesByOutlet() {
             ) : (
               <p className="py-6 text-center text-sm text-muted-foreground">No outlet matches the filters.</p>
             )}
+            <ChangeLegend measure={what.toLowerCase()} against={pd.prev ? pd.prevLabel : null} className="mt-auto" />
           </div>
           <div className="flex flex-col gap-3 p-6 lg:col-span-7">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -501,6 +504,11 @@ function SalesByOutlet() {
             </Button>
           ) : null}
         </div>
+        {hasDelta || (level === "network" && !pd.prev) ? (
+          <div className="border-t px-4 py-2.5">
+            <ChangeLegend measure={what.toLowerCase()} against={level === "network" ? (pd.prev ? pd.prevLabel : null) : compare.replace(/^vs /, "")} />
+          </div>
+        ) : null}
         <div className="overflow-x-auto px-2 pb-2">
           <Table className="min-w-[560px]">
             <TableHeader>

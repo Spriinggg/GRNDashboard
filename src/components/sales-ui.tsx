@@ -114,6 +114,21 @@ export function Chips<T extends string>({ label, options, value, onChange }: { l
 }
 
 
+// Says what the Change figures next to a list mean, so nobody has to guess: the measure, what it is compared with, and the symbols.
+// `against` is the comparison in words (for example "same days in Oct"), or null when the period has no earlier period to compare with.
+export function ChangeLegend({ measure, against, className }: { measure: string; against: string | null; className?: string }) {
+  return (
+    <p className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground", className)}>
+      <span>
+        <b className="font-semibold text-foreground">Change</b> compares {measure} {against ? `with ${against}` : "with an earlier period, but this period has none to compare with"}.
+      </span>
+      <span className="inline-flex items-center gap-1"><span aria-hidden className="text-success">▲</span> up</span>
+      <span className="inline-flex items-center gap-1"><span aria-hidden className="text-danger">▼</span> down</span>
+      <span className="inline-flex items-center gap-1"><b aria-hidden>–</b> no figure to compare (the earlier days are not loaded or the outlet had no sales)</span>
+    </p>
+  );
+}
+
 export function Delta({ d }: { d: number | null }) {
   if (d === null) return <span className="text-muted-foreground">–</span>;
   return (
