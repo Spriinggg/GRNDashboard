@@ -8,6 +8,7 @@ import { ChannelLogo } from "@/components/channel-parts";
 import { useData } from "@/components/data-provider";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { FilterSelect } from "@/components/filter-select";
+import type { SelectOption } from "@/components/filter-select";
 import { CheckStatus } from "@/components/item-status";
 import { PageHeader } from "@/components/page-header";
 import { FilterBar, FilterSearch } from "@/components/sales-ui";
@@ -39,6 +40,7 @@ const SOURCES: { kind: Kind; title: string; hint: string; accept: string; requir
 ];
 const CHANNEL_LOGOS = CHANNELS.filter((c) => c.key !== "walkin");
 const CHANNEL_BY_KEY = Object.fromEntries(CHANNELS.map((c) => [c.key, c])) as Record<ChannelKey, (typeof CHANNELS)[number]>;
+type ChannelFilter = "all" | "none" | ChannelKey;
 const SHOW_LABEL: Record<string, string> = { all: "All days", missing: "Something missing", ok: "Complete" };
 
 const fmtTs = (iso?: string) => {
@@ -138,6 +140,7 @@ export default function Upload() {
   const [show, setShow] = useState("all");
   const [span, setSpan] = useState<DateSpan>(NO_SPAN);
   const [dow, setDow] = useState<Dow>("all");
+  const [ch, setCh] = useState<ChannelFilter>("all");
   // The table lists every saved day, so every saved day is loaded here.
   useEffect(() => {
     void ensureRange(NO_SPAN);
@@ -163,11 +166,19 @@ export default function Upload() {
   );
 
   const needle = q.trim().toLowerCase();
-  const filtered = rows.filter((r) => (show === "all" || (show === "ok" ? r.complete : !r.complete)) && inFilter(r.iso, span, dow) && (!needle || (r.outlet + " " + fmtD(r.date) + " " + r.date).toLowerCase().includes(needle)));
+  const hasChannel = (r: DayRow, c: ChannelFilter) => (c === "all" ? true : c === "none" ? r.chs.length === 0 : r.chs.includes(c));
+  const filtered = rows.filter((r) => (show === "all" || (show === "ok" ? r.complete : !r.complete)) && hasChannel(r, ch) && inFilter(r.iso, span, dow) && (!needle || (r.outlet + " " + fmtD(r.date) + " " + r.date).toLowerCase().includes(needle)));
+  // The channel dropdown: each platform with its logo and how many days have it, then the days with none.
+  const channelOptions: SelectOption<ChannelFilter>[] = [
+    { value: "all", label: "All channels", meta: String(rows.length) },
+    ...CH_ORDER.map((k) => ({ value: k, label: CHANNEL_BY_KEY[k].label, icon: <ChannelLogo channel={CHANNEL_BY_KEY[k]} size="chip" showName={false} />, meta: String(rows.filter((r) => hasChannel(r, k)).length) })),
+    { value: "none", label: "No channel", meta: String(rows.filter((r) => hasChannel(r, "none")).length) },
+  ];
+  const channelLabel = (c: ChannelFilter) => channelOptions.find((o) => o.value === c)!.label;
   const missing = rows.filter((r) => !r.complete).length;
   const view = useTableView(filtered, {
     pageSize: 10,
-    resetKey: `${q}|${show}|${span.from}|${span.to}|${dow}`,
+    resetKey: `${q}|${show}|${ch}|${span.from}|${span.to}|${dow}`,
     sorts: { date: (r) => dKey(r.date), outlet: (r) => r.outlet, sales: (r) => Number(r.sales), channels: (r) => r.chs.length, count: (r) => Number(r.count), movement: (r) => Number(r.movement), grn: (r) => Number(r.grn), items: (r) => r.items, at: (r) => r.at },
   });
   const isos = rows.map((r) => r.iso).filter(Boolean).sort();
@@ -179,10 +190,11 @@ export default function Upload() {
     { key: "latest", label: "Latest day", span: { from: isoMax, to: isoMax } },
     { key: "d7", label: "Last 7 days", span: { from: toIso(new Date(max.getFullYear(), max.getMonth(), max.getDate() - 6)), to: isoMax } },
   ];
-  const narrowed = q !== "" || show !== "all" || !isOpen(span) || dow !== "all";
+  const narrowed = q !== "" || show !== "all" || ch !== "all" || !isOpen(span) || dow !== "all";
   const clearFilters = () => {
     setQ("");
     setShow("all");
+    setCh("all");
     setSpan(NO_SPAN);
     setDow("all");
   };
@@ -256,6 +268,7 @@ export default function Upload() {
         <FilterBar
           active={[
             ...(show !== "all" ? [{ key: "show", label: `Days: ${SHOW_LABEL[show]}`, onClear: () => setShow("all") }] : []),
+            ...(ch !== "all" ? [{ key: "ch", label: `Channel: ${channelLabel(ch)}`, node: ch === "none" ? undefined : <span className="inline-flex items-center gap-1.5">Channel: <ChannelLogo channel={CHANNEL_BY_KEY[ch]} size="chip" showName={false} /> {channelLabel(ch)}</span>, onClear: () => setCh("all") }] : []),
             ...(!isOpen(span) ? [{ key: "span", label: `Dates: ${spanText(span)}`, onClear: () => setSpan(NO_SPAN) }] : []),
             ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
             ...(q ? [{ key: "q", label: `Search: “${q}”`, onClear: () => setQ("") }] : []),
@@ -274,6 +287,7 @@ export default function Upload() {
               { value: "ok", label: "Complete", meta: String(rows.length - missing) },
             ]}
           />
+          <FilterSelect boxed label="Channel" value={ch} onChange={setCh} options={channelOptions} />
           <DateRangeFilter label="Dates" value={span} onChange={setSpan} min={min} max={max} dow={dow} onDowChange={setDow} presets={presets} />
         </FilterBar>
 

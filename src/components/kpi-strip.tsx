@@ -1,6 +1,7 @@
 "use client";
 
 import { Tip } from "@/components/tip";
+import { signTone } from "@/lib/calc";
 import { cn } from "@/lib/utils";
 
 // Only a figure that needs a person gets a tone. A normal figure, or a zero, has no colour at all, so the coloured
@@ -12,10 +13,40 @@ export const kpiNumberClass = (tone: KpiTone | undefined, count: number) =>
 
 // `visual` replaces the number on a stacked strip, for a figure that is a thing and not a count (a channel with its logo).
 // `count` is still the spoken value.
-export type Kpi = { key: string; label: string; count: number | string; note: string; tone?: KpiTone; on?: boolean; onPick?: () => void; visual?: React.ReactNode };
+// `sign` is for a figure that can be above or below zero (a variance, a profit): positive is green, negative is red, zero keeps the
+// normal colour. Without it, a number that is written with a minus sign is still red, so a loss never looks neutral.
+export type Kpi = { key: string; label: string; count: number | string; note: string; tone?: KpiTone; sign?: number; on?: boolean; onPick?: () => void; visual?: React.ReactNode };
 
 const base = "relative flex items-center gap-4 px-6 text-left outline-none";
-const num = "min-w-12 shrink-0 text-[40px] leading-none font-semibold tabular-nums";
+const num = "min-w-12 shrink-0 text-[40px] leading-none font-bold tabular-nums";
+
+// The colour of the big number: by sign when the figure is signed, red when it is written negative, else the tone rule.
+function numberClass(k: Kpi, n: number) {
+  if (k.sign !== undefined) return signTone(k.sign);
+  if (typeof k.count === "string" && /^[−-]/.test(k.count.trim())) return "text-danger";
+  return kpiNumberClass(k.tone, n);
+}
+
+// Every number written inside a label ("71%", "92.6% of gross kept", "RM 50", "44 outlets") is bold and in the normal text colour, so the
+// figure stands out from the words around it. One with a sign ("+4.2% vs Oct", "−12.5%") is also green or red by its sign, so a rise or
+// a fall reads at a glance. A zero change keeps the normal colour. A digit inside a word or a date ("SS2", "2026-11") is left alone.
+const FIGURE = /((?<![\w.])[+−-]?(?:RM\s?)?\d[\d,]*(?:\.\d+)?%?)/;
+function SignedLabel({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(FIGURE).map((part, i) => {
+        if (i % 2 === 0) return part;
+        const signed = /^[+−-]/.test(part);
+        const zero = /^[+−-](?:RM\s?)?0(?:\.0+)?%?$/.test(part);
+        return (
+          <b key={i} className={cn("font-bold", signed && !zero ? (part.startsWith("+") ? "text-success" : "text-danger") : "text-foreground")}>
+            {part}
+          </b>
+        );
+      })}
+    </>
+  );
+}
 
 // Figures in one simple strip: a big number and a short phrase. A figure with `onPick` is a button that sets the
 // filters for exactly those rows, and the chosen one has a blue line and `aria-pressed`.
@@ -41,14 +72,14 @@ export function Kpis({ kpis, label, vertical = false, columns = 3, stacked = fal
                 {k.visual ? (
                   <span className="flex min-h-[30px] flex-wrap items-center gap-x-3 gap-y-1">{k.visual}</span>
                 ) : (
-                  <span className={cn("text-3xl leading-none font-semibold tabular-nums", kpiNumberClass(k.tone, n))}>{k.count}</span>
+                  <span className={cn("text-3xl leading-none font-bold tabular-nums", numberClass(k, n))}>{k.count}</span>
                 )}
-                <span className="text-sm text-muted-foreground">{k.label}</span>
+                <span className="text-sm text-muted-foreground"><SignedLabel text={k.label} /></span>
               </span>
             ) : (
               <>
-                <span className={cn(num, kpiNumberClass(k.tone, n))}>{k.count}</span>
-                <span className="text-sm text-muted-foreground">{k.label}</span>
+                <span className={cn(num, numberClass(k, n))}>{k.count}</span>
+                <span className="text-sm text-muted-foreground"><SignedLabel text={k.label} /></span>
               </>
             )}
             {k.onPick ? <span aria-hidden className={cn("absolute bg-primary transition-opacity", vertical ? "inset-y-0 left-0 w-0.5" : "inset-x-0 bottom-0 h-0.5", k.on ? "opacity-100" : "opacity-0")} /> : null}

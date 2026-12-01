@@ -328,7 +328,7 @@ export default function FoodVariance() {
           stacked
           kpis={[
             { key: "short", count: rm(short), label: `short${shortDelta !== null ? ` · ${fmtDelta(shortDelta)} vs ${prevLabel}` : ""}`, note: `The value of what the count found under what the system expects, ${periodLabel}, ${scope}. Counted days only.` },
-            { key: "net", count: signed(net), label: "net variance · after what was over", note: "Short less over. This is what the stock is really down by.", tone: net < 0 ? "danger" : undefined },
+            { key: "net", count: signed(net), label: "net variance · after what was over", note: "Short less over. This is what the stock is really down by.", sign: net },
             { key: "repeat", count: String(repeat), label: `repeated shortages · of ${focus.length} pairs`, note: `An outlet and item that was short by ${rm(SHORT_RM)} or more on at least 3 days and on at least 40% of the days counted. One bad count is likely a mistake, many are likely a loss.`, tone: repeat ? "danger" : undefined },
             hasFc
               ? { key: "fc", count: `${actualFc.toFixed(1)}%`, label: `food cost · ${points.toFixed(1)} points above ideal`, note: "Food cost as a share of sales, and how many points of it the shortage explains (food items only). Counted from the days that have both the sales file and the stock movement file.", tone: points > 3 ? "danger" : points > 1.5 ? "warning" : undefined }
