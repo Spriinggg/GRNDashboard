@@ -1,16 +1,14 @@
 "use client";
 
 import { CircleCheck, Info, Loader2, OctagonX, TriangleAlert } from "lucide-react";
-import { useTheme } from "next-themes";
 import { Toaster as Sonner, type ToasterProps } from "sonner";
 
-// The toast area (shadcn's Sonner toast), drawn with the app's tokens so it follows light and dark. Bottom right, so it never
+// The toast area (shadcn's Sonner toast), drawn with the app's tokens. Bottom right, so it never
 // covers the top bar. Only the icon carries the status colour. Messages are short and the detail goes in the description.
 const Toaster = ({ ...props }: ToasterProps) => {
-  const { theme = "system" } = useTheme();
   return (
     <Sonner
-      theme={theme as ToasterProps["theme"]}
+      theme="light"
       position="bottom-right"
       closeButton
       className="toaster group"

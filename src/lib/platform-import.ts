@@ -7,10 +7,11 @@ import type * as XLSXTypes from "xlsx";
 import { addAmounts, amount, AMOUNT_ABSENT, AMOUNT_UNKNOWN, readMoneyCell, type Amount, type Decimal } from "./decimal";
 import { buildOutletResolver, defaultOutletResolver, type MappedPlatform, type OutletResolver } from "./outlet-directory";
 import { PLATFORM_ADAPTERS, type Calculated, type Classification, type RowReader } from "./platform-adapters";
+import { isFoodpandaStatement, parseFoodpandaStatement } from "./foodpanda-statement";
 import { MONEY_KEYS, type ImportDiagnostics, type MoneyKey, type ParseIssue, type RowClass } from "./platform-types";
 
 export { buildOutletResolver, defaultOutletResolver };
-export const PARSER_VERSION = "2026-10-21.2";
+export const PARSER_VERSION = "2026-12-01.1";
 
 export type Sheet = { name: string; rows: unknown[][] };
 
@@ -89,6 +90,7 @@ const headerIndexOf = (sheet: Sheet, columns: readonly string[]) => sheet.rows.s
 
 /** Which platform a file is, by the columns it carries (never by its name), or null. */
 export function detectPlatform(sheets: Sheet[]): MappedPlatform | null {
+  if (isFoodpandaStatement(sheets)) return "FoodPanda"; // the financial document: Appendix A (orders) and Appendix B (fees)
   for (const platform of Object.keys(PLATFORM_ADAPTERS) as MappedPlatform[]) {
     if (sheets.some((s) => headerIndexOf(s, PLATFORM_ADAPTERS[platform].profile.headerColumns) >= 0)) return platform;
   }
@@ -105,6 +107,7 @@ const describeOutsideMonths = (months: Map<string, { rows: number; netSales: Amo
 
 /** @param reportingMonth YYYY-MM. When left out, the month most of the file belongs to is used (by the export-period date where the platform has one). */
 export function parsePlatformSheets(sheets: Sheet[], platform: MappedPlatform, resolve: OutletResolver = defaultOutletResolver, reportingMonth?: string): PlatformParse {
+  if (platform === "FoodPanda" && isFoodpandaStatement(sheets)) return parseFoodpandaStatement(sheets, resolve, PARSER_VERSION, reportingMonth);
   const adapter = PLATFORM_ADAPTERS[platform];
   const { profile } = adapter;
   const sheet = sheets.find((s) => headerIndexOf(s, profile.headerColumns) >= 0);

@@ -342,17 +342,16 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
               mine.push(key);
             } else {
               const bytes = new Uint8Array(await f.arrayBuffer());
-              // Grab and Shopee exports have their own reader: it needs every sheet, exact dates and, for a CSV, the text as written.
-              // App exports keep the reader below.
+              // Grab, Shopee, App and FoodPanda exports have their own reader: it needs every sheet, exact dates and, for a CSV, the text as written.
               const platformOf = (csv: boolean) => {
                 const sheets = readSheets(XLSX, bytes, csv);
                 const p = detectPlatform(sheets);
-                return p && p !== "Apps" ? parsePlatformSheets(sheets, p) : null;
+                return p ? parsePlatformSheets(sheets, p) : null;
               };
               const csvPlatform = /\.csv$/i.test(f.name) ? platformOf(true) : null;
               const wb = csvPlatform ? null : XLSX.read(bytes, { type: "array", dense: true });
               const k = wb ? detect(wb) : null;
-              const platform = csvPlatform ?? (wb && k === null ? platformOf(false) : null);
+              const platform = csvPlatform ?? (wb && (k === null || k === "apporders") ? platformOf(false) : null);
               if (platform) {
                 const got = ingestPlatform(draft, platform);
                 if (!got.length) {

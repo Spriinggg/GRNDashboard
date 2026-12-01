@@ -7,7 +7,7 @@ export type Grn = { no: string; storage: string; date: string; items: GrnItem[] 
 export type Channels = { shopee?: number; grab?: number; panda?: number; app?: number; appOrders?: number; walkin?: number };
 /** One platform's figures for one outlet and day. Money is an exact decimal string, null where the file never stated it. */
 export type PlatformSlice = { records: number; amounts: Record<string, string | null> };
-export type Platforms = Partial<Record<'grab' | 'shopee' | 'apps', PlatformSlice>>;
+export type Platforms = Partial<Record<'grab' | 'shopee' | 'apps' | 'panda', PlatformSlice>>;
 export type Day = {
   ok: string;
   outlet: string;

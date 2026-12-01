@@ -303,12 +303,17 @@ export const appsAdapter: PlatformAdapter = {
     const statedTax = read.money('Tax (RM)')
     const grandTotal = read.money('Grand Total (RM)')
     const promo = codePresent(read.text('Promo Code')) || codePresent(read.text('Voucher Code'))
-    const discount = promo ? subtractAmounts(addAmounts(subtotal, statedTax), grandTotal) : amount('0')
+    // Grand Total includes the delivery fee, so the fee is added back before the
+    // discount is read off (user decision, 1 December 2026; Finance has not signed it off). Without it every
+    // delivery order looked unreconciled and promo discounts were understated.
+    const deliveryFee = read.has('Delivery Fee (RM)') ? read.money('Delivery Fee (RM)') : amount('0')
+    const billed = addAmounts(subtotal, statedTax, deliveryFee)
+    const discount = promo ? subtractAmounts(billed, grandTotal) : amount('0')
     const netSales = subtractAmounts(subtotal, discount)
     const dineIn = read.text('Order Type')?.toLowerCase() === 'dinein'
     // What the discount equation leaves unexplained against Grand Total. Zero by
     // construction on a promo row; on any other row it is real variance.
-    const residual = subtractAmounts(addAmounts(subtotal, statedTax), discount, grandTotal)
+    const residual = subtractAmounts(billed, discount, grandTotal)
     return {
       money: {
         grossSales: subtotal,
@@ -329,7 +334,7 @@ export const appsAdapter: PlatformAdapter = {
         'Tax (RM)': statedTax,
         residual,
         promo: promo ? amount('1') : amount('0'),
-        'Delivery Fee (RM)': read.has('Delivery Fee (RM)') ? read.money('Delivery Fee (RM)') : AMOUNT_ABSENT,
+        'Delivery Fee (RM)': read.has('Delivery Fee (RM)') ? deliveryFee : AMOUNT_ABSENT,
       },
     }
   },
@@ -337,37 +342,139 @@ export const appsAdapter: PlatformAdapter = {
   summarize(rows) {
     const issues: ParseIssue[] = []
     const isPromo = (row: Calculated) => row.components.promo?.kind === 'value' && row.components.promo.value === '1'
-    const nonZero = (value: Amount | undefined) => value?.kind === 'value' && Number(value.value) !== 0
 
-    const unreconciled = rows.filter(row => !isPromo(row) && nonZero(row.components.residual))
+    // Cents of rounding (the 6% dine-in tax) are not a variance; anything over RM 0.02 is.
+    const material = (value: Amount | undefined) => value?.kind === 'value' && Math.abs(Number(value.value)) > 0.02
+    const unreconciled = rows.filter(row => !isPromo(row) && material(row.components.residual))
     if (unreconciled.length) {
       const { total } = sumValues(unreconciled.map(row => row.components.residual))
       issues.push({
         severity: 'warning',
         code: 'apps_total_variance',
         message: `${unreconciled.length.toLocaleString()} Apps orders without a promo or voucher do not reconcile: `
-          + `Subtotal + Tax − Grand Total totals RM ${total.kind === 'value' ? total.value : 'unknown'}. Their discount stays 0 `
+          + `Subtotal + Tax + Delivery Fee − Grand Total totals RM ${total.kind === 'value' ? total.value : 'unknown'}. Their discount stays 0 `
           + 'as the rule states; the variance is reported, not absorbed.',
+        plain: `${unreconciled.length.toLocaleString()} orders without a promo do not add up to what the customer paid. `
+          + 'They are still counted, so please check the file.',
       })
     }
-    const promoWithDelivery = rows.filter(row => isPromo(row) && nonZero(row.components['Delivery Fee (RM)']))
-    if (promoWithDelivery.length) {
-      const { total } = sumValues(promoWithDelivery.map(row => row.components['Delivery Fee (RM)']))
-      issues.push({
-        severity: 'warning',
-        code: 'apps_discount_includes_delivery_fee',
-        message: `${promoWithDelivery.length.toLocaleString()} promo or voucher orders carry a delivery fee (RM `
-          + `${total.kind === 'value' ? total.value : 'unknown'} in total). Grand Total includes it, so the discount `
-          + 'equation (Subtotal + Tax − Grand Total) understates those discounts. Finance must confirm the equation.',
-      })
-    }
-    const negative = rows.filter(row => row.money.discount?.kind === 'value' && row.money.discount.value.startsWith('-'))
+    // A cent or two below zero is rounding; only a larger negative discount is worth a warning.
+    const negative = rows.filter(row => row.money.discount?.kind === 'value' && row.money.discount.value.startsWith('-') && material(row.money.discount))
     if (negative.length) {
       issues.push({
         severity: 'warning',
         code: 'apps_negative_discount',
-        message: `${negative.length.toLocaleString()} Apps promo orders produce a negative discount from the equation. `
+        message: `${negative.length.toLocaleString()} Apps promo orders produce a negative discount of more than RM 0.02 from the equation. `
           + 'They are kept as calculated, not clipped.',
+        plain: `${negative.length.toLocaleString()} promo orders show a discount below zero. They are still counted, so please check them.`,
+      })
+    }
+    return issues
+  },
+}
+
+/* -------------------------------------------------------------------------- */
+/* FoodPanda                                                                   */
+/* -------------------------------------------------------------------------- */
+
+// The order-level export of the FoodPanda partner portal (two header rows: a group row, then the column names). The mapping below is
+// the user's decision of 1 December 2026, checked against 766 orders from seven files; Finance has not signed it off.
+const FOODPANDA_OTHER_DEDUCTIONS = ['Operational charges', 'Wait time fee', 'Marketing fees total']
+
+export const foodpandaAdapter: PlatformAdapter = {
+  profile: {
+    headerColumns: ['Order received at', 'Restaurant name', 'Order status'],
+    requiredColumns: [
+      'Order received at', 'Restaurant name', 'Order status', 'Order ID', 'Subtotal', 'Discount Funded by you',
+      'Voucher Funded by you', 'Commission', 'Tax charge', 'Online payment fee', 'Ads fee', 'Payout amount',
+    ],
+    dateColumn: 'Order received at',
+    outletColumn: 'Restaurant name',
+    identityColumns: ['Order ID'],
+  },
+
+  classify(read) {
+    const status = read.text('Order status')
+    const normalized = status?.toLowerCase()
+    if (normalized === 'delivered') return { rowClass: 'financial', kind: 'delivered' }
+    if (normalized === 'cancelled') return { rowClass: 'cancelled', reason: 'Cancelled order; contributes RM 0' }
+    return { rowClass: 'held', reason: `Order status "${status ?? '(blank)'}" has no approved rule` }
+  },
+
+  calculate(read) {
+    const grossSales = read.money('Subtotal')
+    const merchantDiscount = read.money('Discount Funded by you')
+    const merchantVoucher = read.money('Voucher Funded by you')
+    const discount = addAmounts(merchantDiscount, merchantVoucher)
+    const commission = read.money('Commission')
+    // "Tax charge" is the 8% SST on the FoodPanda commission (602 of 602 complete orders), the same figure the financial document calls
+    // "SST on foodpanda commission". It belongs with the commission, as in the approved sales calculation script. The 6% sales tax is
+    // not in this export ("Tax amount" is 0 on every order), so tax is unknown here; the financial document carries it.
+    const taxCharge = read.money('Tax charge')
+    const paymentFee = read.money('Online payment fee')
+    const ads = read.money('Ads fee')
+    const statedPayout = read.money('Payout amount')
+    // Some delivered orders arrive without their settlement: Payout amount is 0 while Estimated earnings is not. The payout is then
+    // not known, so it is left unknown rather than counted as RM 0.
+    const estimated = read.has('Estimated earnings') ? read.money('Estimated earnings') : AMOUNT_ABSENT
+    const incomplete = statedPayout.kind === 'value' && Number(statedPayout.value) === 0 && estimated.kind === 'value' && Number(estimated.value) > 0
+    const payout = incomplete ? AMOUNT_UNKNOWN : statedPayout
+    const others = FOODPANDA_OTHER_DEDUCTIONS.map(column => (read.has(column) ? read.money(column) : amount('0')))
+    // What the payout would be from the stated components. Compared with Payout amount in summarize().
+    const expectedPayout = subtractAmounts(grossSales, discount, commission, taxCharge, paymentFee, ads, ...others)
+    return {
+      money: {
+        grossSales,
+        discount,
+        netSales: subtractAmounts(grossSales, discount),
+        tax: AMOUNT_UNKNOWN,
+        commission: addAmounts(commission, taxCharge),
+        paymentGatewayFee: paymentFee,
+        advertisingSpend: ads,
+        payout,
+        // No approved rule for these in the FoodPanda export; unknown, never guessed.
+        serviceCharge: AMOUNT_UNKNOWN,
+        platformFees: AMOUNT_UNKNOWN,
+        adjustments: AMOUNT_UNKNOWN,
+        totalDeductions: AMOUNT_UNKNOWN,
+      },
+      feeLines: [
+        ...fee('commission', commission, 'Commission'),
+        ...fee('payment_processing', paymentFee, 'Online payment fee'),
+        ...fee('marketing', ads, 'Ads fee'),
+        ...fee('tax', taxCharge, 'Tax charge (SST on commission)'),
+      ],
+      components: { 'Payout amount': payout, 'Expected payout': expectedPayout, incomplete: amount(incomplete ? '1' : '0') },
+    }
+  },
+
+  summarize(rows, classified) {
+    const issues: ParseIssue[] = []
+    const held = heldCounts(classified)
+    if (held) issues.push({ severity: 'warning', code: 'held_rows', message: `FoodPanda rows held out of totals: ${held}.`, plain: heldPlain(classified) })
+    const incomplete = rows.filter(row => row.components.incomplete?.kind === 'value' && row.components.incomplete.value === '1')
+    if (incomplete.length) {
+      issues.push({
+        severity: 'warning',
+        code: 'foodpanda_incomplete_rows',
+        message: `${incomplete.length.toLocaleString()} delivered FoodPanda orders have Payout amount 0 while Estimated earnings is stated, so their settlement is missing from the export. `
+          + 'Their payout is left unknown (not RM 0); their discount and tax are as stated in the file and may be incomplete.',
+        plain: `${incomplete.length.toLocaleString()} orders are missing their payout in this file, so the payout for those days is blank. `
+          + 'Their discount and tax may also be incomplete. Please download a newer file from FoodPanda.',
+      })
+    }
+    const off = rows.filter(row => {
+      const stated = row.components['Payout amount']
+      const expected = row.components['Expected payout']
+      return stated?.kind === 'value' && expected?.kind === 'value' && Math.abs(Number(stated.value) - Number(expected.value)) > 0.02
+    })
+    if (off.length) {
+      issues.push({
+        severity: 'warning',
+        code: 'foodpanda_payout_variance',
+        message: `${off.length.toLocaleString()} FoodPanda orders do not reconcile: Subtotal − discounts − Commission − Tax charge − fees differs from Payout amount by more than RM 0.02. `
+          + 'Payout amount is kept as stated.',
+        plain: `${off.length.toLocaleString()} FoodPanda orders have a payout that does not match their fees. They are still counted, so please check the file.`,
       })
     }
     return issues
@@ -378,4 +485,5 @@ export const PLATFORM_ADAPTERS: Record<MappedPlatform, PlatformAdapter> = {
   Grab: grabAdapter,
   Shopee: shopeeAdapter,
   Apps: appsAdapter,
+  FoodPanda: foodpandaAdapter,
 }
