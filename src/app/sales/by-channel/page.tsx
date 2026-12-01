@@ -10,6 +10,7 @@ import { fmtDelta, fmtFull } from "@/components/drill-chart";
 import { DerivationExplorer } from "@/components/derivation-explorer";
 import { FilterSelect } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
+import { LoadingDays } from "@/components/loading-days";
 import { PageHeader } from "@/components/page-header";
 import { ChannelStack } from "@/components/sales-charts";
 import { Chip, Chips, FilterBar, FilterSearch } from "@/components/sales-ui";
@@ -144,6 +145,7 @@ function SalesByChannel() {
           </>
         }
       />
+      <LoadingDays />
 
       <FilterBar
         extra={

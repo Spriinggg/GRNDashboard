@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { fmtDelta, fmtFull } from "@/components/drill-chart";
 import { FilterSelect } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
+import { LoadingDays } from "@/components/loading-days";
 import { PageHeader } from "@/components/page-header";
 import { OutletScatter, PnlStatement, PnlTrend, PurchasesVsUsed, Waterfall } from "@/components/pnl-parts";
 import type { Dot } from "@/components/pnl-parts";
@@ -140,6 +141,7 @@ function ProfitAndLoss() {
           </>
         }
       />
+      <LoadingDays />
 
       {outlet ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
