@@ -1,6 +1,10 @@
 "use client";
 
+import { Check, ChevronDown, Search } from "lucide-react";
+import { useState } from "react";
 import type { ReactNode } from "react";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
@@ -64,6 +68,95 @@ export function FilterSelect<T extends string>({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+// The same look as a boxed FilterSelect, but the list has a search box at the top, for a long list such as the outlets.
+// Typing narrows the list, Enter picks the first match, and a click on an option picks it.
+export function FilterSearchSelect<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  searchPlaceholder = "Search",
+  className,
+}: {
+  label: string;
+  value: T;
+  options: SelectOption<T>[];
+  onChange: (value: T) => void;
+  searchPlaceholder?: string;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? options.filter((o) => o.label.toLowerCase().includes(needle)) : options;
+  const current = options.find((o) => o.value === value);
+  const pick = (v: T) => {
+    onChange(v);
+    setOpen(false);
+  };
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setQ("");
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            aria-label={`${label}: ${current?.label ?? ""}. Change`}
+            className={cn("flex h-9 w-fit items-center gap-2 rounded-lg border border-border bg-card px-2.5 text-sm font-medium whitespace-nowrap shadow-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 data-popup-open:bg-muted", className)}
+          />
+        }
+      >
+        <span className="font-normal text-muted-foreground">{label}</span>
+        <span>{current?.label}</span>
+        {current?.meta ? <span className="tabular-nums">{current.meta}</span> : null}
+        <ChevronDown aria-hidden className="size-4 text-muted-foreground" />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 max-w-[calc(100vw-2rem)] gap-2 p-2">
+        <div className="relative">
+          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            autoFocus
+            aria-label={searchPlaceholder}
+            placeholder={searchPlaceholder}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && shown[0]) {
+                e.preventDefault();
+                pick(shown[0].value);
+              }
+            }}
+            className="h-9 pl-8"
+          />
+        </div>
+        <ul role="listbox" aria-label={label} className="max-h-64 overflow-y-auto">
+          {shown.map((o) => (
+            <li key={o.value} role="option" aria-selected={o.value === value}>
+              <button
+                type="button"
+                onClick={() => pick(o.value)}
+                className={cn("flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent", o.value === value && "font-semibold")}
+              >
+                <span>{o.label}</span>
+                <span className="flex items-center gap-2 text-muted-foreground">
+                  {o.meta ? <span className="tabular-nums">{o.meta}</span> : null}
+                  {o.value === value ? <Check aria-hidden className="size-4 text-foreground" /> : null}
+                </span>
+              </button>
+            </li>
+          ))}
+          {!shown.length ? <li className="px-2 py-3 text-center text-sm text-muted-foreground">No match</li> : null}
+        </ul>
+      </PopoverContent>
+    </Popover>
   );
 }
 

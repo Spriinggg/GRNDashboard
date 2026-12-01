@@ -11,12 +11,31 @@ import { isFoodpandaStatement, parseFoodpandaStatement } from "./foodpanda-state
 import { MONEY_KEYS, type ImportDiagnostics, type MoneyKey, type ParseIssue, type RowClass } from "./platform-types";
 
 export { buildOutletResolver, defaultOutletResolver };
-export const PARSER_VERSION = "2026-12-01.1";
+export const PARSER_VERSION = "2026-12-01.2";
 
 export type Sheet = { name: string; rows: unknown[][] };
 
+/** Orders and net sales in one hour of the day, keyed "0" to "23". Only a file whose date column carries a time of day has these. */
+export type PlatformHours = Record<string, { records: number; netSales: Decimal | null }>;
 /** One outlet on one day. amounts: a stated figure, or null when the source never stated it (never RM 0). */
-export type PlatformDay = { outlet: string; date: string; records: number; amounts: Record<MoneyKey, Decimal | null> };
+export type PlatformDay = { outlet: string; date: string; records: number; amounts: Record<MoneyKey, Decimal | null>; hours?: PlatformHours };
+
+// Grab ("Created On"), Shopee ("Complete Time") and the FoodPanda order export ("Order received at") name a time of day. The FoodPanda
+// financial document, the POS listing and the App file do not (the App's "Order Date" has not been seen with a time).
+const HOURLY: readonly string[] = ["Grab", "Shopee", "FoodPanda"];
+
+/** The time of day written in a date cell as { hour, midnight }, or null when the cell has no time. A date-only cell is read as 00:00. */
+export function timeOfDay(value: unknown): { hour: number; midnight: boolean } | null {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return { hour: value.getHours(), midnight: value.getHours() === 0 && value.getMinutes() === 0 };
+  if (typeof value !== "string") return null;
+  const m = value.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([AaPp][Mm])?/);
+  if (!m) return null;
+  let hour = Number(m[1]);
+  const minute = Number(m[2]);
+  if (m[3]) hour = (hour % 12) + (m[3].toLowerCase() === "pm" ? 12 : 0);
+  if (hour > 23 || minute > 59) return null;
+  return { hour, midnight: hour === 0 && minute === 0 };
+}
 
 export interface PlatformParse {
   platform: MappedPlatform;
@@ -28,6 +47,8 @@ export interface PlatformParse {
   daily: PlatformDay[];
   issues: ParseIssue[];
   diagnostics: ImportDiagnostics;
+  /** Which FoodPanda format this is: the order export (has times) or the financial document (has tax and fees). Not set for the others. */
+  source?: "orders" | "statement";
 }
 
 const HEADER_SEARCH_DEPTH = 50;
@@ -107,7 +128,7 @@ const describeOutsideMonths = (months: Map<string, { rows: number; netSales: Amo
 
 /** @param reportingMonth YYYY-MM. When left out, the month most of the file belongs to is used (by the export-period date where the platform has one). */
 export function parsePlatformSheets(sheets: Sheet[], platform: MappedPlatform, resolve: OutletResolver = defaultOutletResolver, reportingMonth?: string): PlatformParse {
-  if (platform === "FoodPanda" && isFoodpandaStatement(sheets)) return parseFoodpandaStatement(sheets, resolve, PARSER_VERSION, reportingMonth);
+  if (platform === "FoodPanda" && isFoodpandaStatement(sheets)) return { ...parseFoodpandaStatement(sheets, resolve, PARSER_VERSION, reportingMonth), source: "statement" };
   const adapter = PLATFORM_ADAPTERS[platform];
   const { profile } = adapter;
   const sheet = sheets.find((s) => headerIndexOf(s, profile.headerColumns) >= 0);
@@ -148,7 +169,11 @@ export function parsePlatformSheets(sheets: Sheet[], platform: MappedPlatform, r
   const carriedIn = new Map<string, number>();
   let missingKeyRows = 0;
   let alternativeDateMoves = 0;
-  const groups = new Map<string, { outlet: string; date: string; records: number; sums: Partial<Record<MoneyKey, Amount>> }>();
+  type Group = { outlet: string; date: string; records: number; sums: Partial<Record<MoneyKey, Amount>>; hours: Map<number, { records: number; net: Amount }> };
+  const groups = new Map<string, Group>();
+  // A file whose times are all 00:00 holds dates only, so its hours would all be false and are dropped.
+  const hourly = HOURLY.includes(platform);
+  let timedRows = 0;
 
   // trackInvalid is off for rows outside the month: they are summarised, not imported, so an unreadable cell there must not block this file.
   const reader = (row: unknown[], rowNumber: number, trackInvalid = true): RowReader => ({
@@ -226,9 +251,19 @@ export function parsePlatformSheets(sheets: Sheet[], platform: MappedPlatform, r
     count("financial");
     if (!hasKey(row)) missingKeyRows++;
     const gk = `${outlet.grnName}\u0000${date}`;
-    const g = groups.get(gk) ?? { outlet: outlet.grnName, date, records: 0, sums: {} };
+    const g: Group = groups.get(gk) ?? { outlet: outlet.grnName, date, records: 0, sums: {}, hours: new Map() };
     g.records++;
     for (const key of MONEY_KEYS) g.sums[key] = addAmounts(g.sums[key] ?? AMOUNT_ABSENT, result.money[key] ?? AMOUNT_ABSENT);
+    if (hourly) {
+      const t = timeOfDay(at(row, profile.dateColumn));
+      if (t) {
+        if (!t.midnight) timedRows++;
+        const h = g.hours.get(t.hour) ?? { records: 0, net: AMOUNT_ABSENT };
+        h.records++;
+        h.net = addAmounts(h.net, result.money.netSales ?? AMOUNT_ABSENT);
+        g.hours.set(t.hour, h);
+      }
+    }
     groups.set(gk, g);
   });
 
@@ -264,6 +299,9 @@ export function parsePlatformSheets(sheets: Sheet[], platform: MappedPlatform, r
     .map((g) => ({
       outlet: g.outlet, date: g.date, records: g.records,
       amounts: Object.fromEntries(MONEY_KEYS.map((k) => { const t = g.sums[k] ?? AMOUNT_ABSENT; return [k, t.kind === "value" ? t.value : null]; })) as Record<MoneyKey, Decimal | null>,
+      ...(timedRows > 0 && g.hours.size
+        ? { hours: Object.fromEntries([...g.hours.entries()].sort((a, b) => a[0] - b[0]).map(([h, v]) => [String(h), { records: v.records, netSales: v.net.kind === "value" ? v.net.value : null }])) as PlatformHours }
+        : {}),
     }));
-  return { platform, sheetName: sheet.name, headerRowNumber: headerIndex + 1, parserVersion: PARSER_VERSION, month, daily, issues, diagnostics };
+  return { platform, sheetName: sheet.name, headerRowNumber: headerIndex + 1, parserVersion: PARSER_VERSION, month, daily, issues, diagnostics, ...(platform === "FoodPanda" ? { source: "orders" as const } : {}) };
 }

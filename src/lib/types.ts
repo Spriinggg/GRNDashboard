@@ -6,7 +6,7 @@ export type GrnItem = { code: string; desc: string; qty: number; uom: string };
 export type Grn = { no: string; storage: string; date: string; items: GrnItem[] };
 export type Channels = { shopee?: number; grab?: number; panda?: number; app?: number; appOrders?: number; walkin?: number };
 /** One platform's figures for one outlet and day. Money is an exact decimal string, null where the file never stated it. */
-export type PlatformSlice = { records: number; amounts: Record<string, string | null> };
+export type PlatformSlice = { records: number; amounts: Record<string, string | null>; /** Orders and net sales by hour "0" to "23", for a file that names a time of day (Grab, Shopee). */ hours?: Record<string, { records: number; netSales: string | null }>; /** FoodPanda only: the format the figures came from. A slice saved before this was kept counts as the financial document when it states a tax. */ source?: "orders" | "statement" };
 export type Platforms = Partial<Record<'grab' | 'shopee' | 'apps' | 'panda', PlatformSlice>>;
 export type Day = {
   ok: string;

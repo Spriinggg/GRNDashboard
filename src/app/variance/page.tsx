@@ -1,31 +1,38 @@
 "use client";
-import { withSalesVersion } from "@/components/with-sales-version";
 
-import { SHOW_SAMPLE } from "@/lib/flags";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useData } from "@/components/data-provider";
+import { DateRangeFilter } from "@/components/date-range-filter";
+import type { DatePreset } from "@/components/date-range-filter";
 import { fmtDelta } from "@/components/drill-chart";
 import { FilterSelect } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
 import { PageHeader } from "@/components/page-header";
 import { Chip, FilterBar, FilterSearch } from "@/components/sales-ui";
 import { SortHead, TablePagination } from "@/components/table-parts";
+import { VarianceViews } from "@/components/variance-views";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { DayTrend, ShortBars } from "@/components/variance-charts";
 import type { DayPoint, ShortRow } from "@/components/variance-charts";
 import { useTableView } from "@/hooks/use-table-view";
-import { OUTLETS, REGION_LABEL, sumDays } from "@/lib/overview-mock";
-import type { Region } from "@/lib/outlet-locations";
-import { CRIT_RM, ITEMS, PATTERN_LABEL, SHORT_RM, VPERIODS, buildGrid, foodCostOf, outletArea, outletName, regionOf, vPeriodOf } from "@/lib/variance-mock";
 import { signTone } from "@/lib/calc";
-import type { Cat, Cell, Pattern } from "@/lib/variance-mock";
+import { dayRows } from "@/lib/checks";
+import { NO_SPAN, dowText, fromIso, isOpen, spanText, toIso } from "@/lib/date-span";
+import type { DateSpan, Dow } from "@/lib/date-span";
+import { REGION_LABEL } from "@/lib/outlet-locations";
+import type { Region } from "@/lib/outlet-locations";
+import { buildRealGrid } from "@/lib/variance-real";
+import type { RCell, RealGrid } from "@/lib/variance-real";
+import { CRIT_RM, PATTERN_LABEL, SHORT_RM } from "@/lib/variance-mock";
+import type { Pattern } from "@/lib/variance-mock";
 import { cn } from "@/lib/utils";
 
 const rm = (v: number) => `RM ${Math.round(v).toLocaleString("en")}`;
 const signed = (v: number) => `${v < 0 ? "−" : ""}${rm(Math.abs(v))}`;
-const cap = (s: string) => s[0] + s.slice(1).toLowerCase();
+const cap = (s: string) => (s ? s[0] + s.slice(1).toLowerCase() : s);
 
 type TPat = "all" | Pattern;
 type TSize = "all" | "crit";
@@ -39,12 +46,17 @@ const T_SIZE: { value: TSize; label: string }[] = [
   { value: "all", label: "Any" },
   { value: "crit", label: `A day ${rm(CRIT_RM)} or more short` },
 ];
-const CATS: { value: "all" | Cat; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "FOOD", label: "Food" },
-  { value: "PACKAGING", label: "Packaging" },
-];
 const PAT_RANK: Record<Pattern, number> = { repeat: 0, some: 1, clear: 2 };
+
+// The same number of days, ending the day before the span starts. Null when the dates are not a closed range.
+function previousSpan(s: DateSpan): DateSpan | null {
+  if (!s.from || !s.to) return null;
+  const a = fromIso(s.from);
+  const n = Math.round((fromIso(s.to).getTime() - a.getTime()) / 86_400_000) + 1;
+  const to = new Date(a.getFullYear(), a.getMonth(), a.getDate() - 1);
+  const from = new Date(to.getFullYear(), to.getMonth(), to.getDate() - (n - 1));
+  return { from: toIso(from), to: toIso(to) };
+}
 
 function PatternMark({ p }: { p: Pattern }) {
   return (
@@ -55,46 +67,66 @@ function PatternMark({ p }: { p: Pattern }) {
   );
 }
 
-function FoodVariance() {
-  const [period, setPeriod] = useState("mtd");
+export default function FoodVariance() {
+  const { store, grnDocs, bounds, ensureRange } = useData();
+  const [span, setSpan] = useState<DateSpan>(NO_SPAN);
+  const [dow, setDow] = useState<Dow>("all");
   const [region, setRegion] = useState<"all" | Region>("all");
-  const [cat, setCat] = useState<"all" | Cat>("all");
+  const [cat, setCat] = useState("all");
   const [q, setQ] = useState("");
-  // Selecting an outlet or an item filters the rest of the page, in either order.
-  const [selO, setSelO] = useState<number | null>(null);
-  const [selI, setSelI] = useState<number | null>(null);
+  // Selecting an outlet (by its key) or an item (by its code) filters the rest of the page, in either order.
+  const [selO, setSelO] = useState<string | null>(null);
+  const [selI, setSelI] = useState<string | null>(null);
   const [tq, setTq] = useState("");
   const [tpat, setTpat] = useState<TPat>("all");
   const [tsize, setTsize] = useState<TSize>("all");
 
-  const pd = vPeriodOf(period);
-  const grid = useMemo(() => buildGrid(pd.ranges), [pd]);
-  const prevGrid = useMemo(() => buildGrid(pd.prev), [pd]);
-  const needle = q.trim().toLowerCase();
-  const keep = (c: Cell) => (region === "all" || regionOf(c.o) === region) && (cat === "all" || ITEMS[c.i].cat === cat) && (!needle || (outletName(c.o) + " " + outletArea(c.o) + " " + ITEMS[c.i].name).toLowerCase().includes(needle));
-  const base = useMemo(() => grid.cells.filter(keep), [grid, region, cat, needle]); // eslint-disable-line react-hooks/exhaustive-deps
-  const prevBase = useMemo(() => prevGrid.cells.filter(keep), [prevGrid, region, cat, needle]); // eslint-disable-line react-hooks/exhaustive-deps
-  const inSel = (c: Cell) => (selO === null || c.o === selO) && (selI === null || c.i === selI);
-  const focus = useMemo(() => base.filter(inSel), [base, selO, selI]); // eslint-disable-line react-hooks/exhaustive-deps
-  const prevFocus = useMemo(() => prevBase.filter(inSel), [prevBase, selO, selI]); // eslint-disable-line react-hooks/exhaustive-deps
+  const prevSpan = useMemo(() => previousSpan(span), [span]);
+  // Days older than the first week load when their dates are asked for. The days before the dates are loaded too, for the comparison.
+  useEffect(() => {
+    void ensureRange(prevSpan ? { from: prevSpan.from, to: span.to } : span);
+  }, [ensureRange, span, prevSpan]);
 
-  const sum = (cs: Cell[], f: (c: Cell) => number) => cs.reduce((s, c) => s + f(c), 0);
-  const outletsIn = (cs: Cell[]) => [...new Set(cs.map((c) => c.o))];
+  const rows = useMemo(() => dayRows(store, grnDocs), [store, grnDocs]);
+  const grid = useMemo(() => buildRealGrid(rows, store, span, dow), [rows, store, span, dow]);
+  const prevGrid = useMemo(() => (prevSpan ? buildRealGrid(rows, store, prevSpan, dow) : null), [rows, store, prevSpan, dow]);
+
+  const needle = q.trim().toLowerCase();
+  const keepCell = (g: RealGrid, c: RCell) => {
+    const o = g.outlets[c.o];
+    const it = g.items[c.i];
+    return (region === "all" || o.region === region) && (cat === "all" || it.cat === cat) && (!needle || `${o.name} ${o.area} ${it.name} ${it.code}`.toLowerCase().includes(needle));
+  };
+  const inSel = (g: RealGrid, c: RCell) => (selO === null || g.outlets[c.o].ok === selO) && (selI === null || g.items[c.i].code === selI);
+  const base = useMemo(() => grid.cells.filter((c) => keepCell(grid, c)), [grid, region, cat, needle]); // eslint-disable-line react-hooks/exhaustive-deps
+  const focus = useMemo(() => base.filter((c) => inSel(grid, c)), [base, grid, selO, selI]); // eslint-disable-line react-hooks/exhaustive-deps
+  const prevShort = useMemo(() => (prevGrid ? prevGrid.cells.filter((c) => keepCell(prevGrid, c) && inSel(prevGrid, c)).reduce((s, c) => s + c.short, 0) : 0), [prevGrid, region, cat, needle, selO, selI]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const selOi = selO === null ? -1 : grid.outlets.findIndex((o) => o.ok === selO);
+  const selIi = selI === null ? -1 : grid.items.findIndex((it) => it.code === selI);
+  const selOName = selOi >= 0 ? grid.outlets[selOi].name : selO;
+  const selIName = selIi >= 0 ? grid.items[selIi].name : selI;
+
+  const sum = (cs: RCell[], f: (c: RCell) => number) => cs.reduce((s, c) => s + f(c), 0);
   const net = sum(focus, (c) => c.net);
   const short = sum(focus, (c) => c.short);
-  const prevShort = sum(prevFocus, (c) => c.short);
   const repeat = focus.filter((c) => c.pattern === "repeat").length;
-  const os = outletsIn(focus);
-  const sales = os.reduce((s, o) => s + grid.sales[o], 0);
-  const foodNet = sum(focus.filter((c) => ITEMS[c.i].cat === "FOOD"), (c) => c.net);
-  const points = sales ? (-foodNet / sales) * 100 : 0;
-  const actualFc = sales ? os.reduce((s, o) => s + foodCostOf(o, pd.ranges) * grid.sales[o], 0) / sales : 0;
+  const os = [...new Set(focus.map((c) => c.o))];
+  // Food cost comes from the days that have both the sales file and the stock movement file.
+  const fcSales = os.reduce((s, o) => s + grid.fc.sales[o], 0);
+  const fcActual = os.reduce((s, o) => s + grid.fc.actual[o], 0);
+  const fcIdeal = os.reduce((s, o) => s + grid.fc.ideal[o], 0);
+  const hasFc = fcSales > 0;
+  const actualFc = hasFc ? (fcActual / fcSales) * 100 : 0;
+  const points = hasFc ? ((fcActual - fcIdeal) / fcSales) * 100 : 0;
   const shortDelta = prevShort ? short / prevShort - 1 : null;
+  const periodLabel = isOpen(span) ? "all loaded days" : spanText(span);
+  const prevLabel = prevSpan ? spanText(prevSpan) : "";
 
   // The outlets, worst first, for the items chosen. The item chosen is not applied to the outlet chart's own bars.
   const outletRows: ShortRow[] = useMemo(() => {
     const m = new Map<number, { short: number; net: number; repeat: number; ds: number; days: number }>();
-    for (const c of base.filter((x) => selI === null || x.i === selI)) {
+    for (const c of base.filter((x) => selI === null || grid.items[x.i].code === selI)) {
       const e = m.get(c.o) ?? { short: 0, net: 0, repeat: 0, ds: 0, days: 0 };
       e.short += c.short;
       e.net += c.net;
@@ -105,17 +137,17 @@ function FoodVariance() {
     }
     const all = [...m.entries()].sort((a, b) => b[1].short - a[1].short);
     const top = all.slice(0, 10);
-    if (selO !== null && !top.some(([o]) => o === selO)) {
-      const e = all.find(([o]) => o === selO);
+    if (selOi >= 0 && !top.some(([o]) => o === selOi)) {
+      const e = all.find(([o]) => o === selOi);
       if (e) top.push(e);
     }
-    return top.map(([o, e]) => ({ key: String(o), name: outletName(o), sub: outletArea(o), value: e.short, text: rm(e.short), selected: selO === o, tip: [["Short", rm(e.short)], ["Net of what was over", signed(e.net)], ["Repeated shortages", String(e.repeat)], ["Item-days short", `${e.ds} of ${e.days}`]] }));
-  }, [base, selI, selO]);
+    return top.map(([o, e]) => ({ key: grid.outlets[o].ok, name: grid.outlets[o].name, sub: grid.outlets[o].area, value: e.short, text: rm(e.short), selected: selOi === o, tip: [["Short", rm(e.short)], ["Net of what was over", signed(e.net)], ["Repeated shortages", String(e.repeat)], ["Item-days short", `${e.ds} of ${e.days}`]] }));
+  }, [base, grid, selI, selOi]);
 
   // The items, worst first, for the outlet chosen, with how much of the total each one makes up.
   const itemRows: ShortRow[] = useMemo(() => {
     const m = new Map<number, { short: number; net: number; outlets: number; ds: number; days: number }>();
-    for (const c of base.filter((x) => selO === null || x.o === selO)) {
+    for (const c of base.filter((x) => selO === null || grid.outlets[x.o].ok === selO)) {
       const e = m.get(c.i) ?? { short: 0, net: 0, outlets: 0, ds: 0, days: 0 };
       e.short += c.short;
       e.net += c.net;
@@ -131,40 +163,57 @@ function FoodVariance() {
       cum += x[1].short;
       return { x, cum };
     });
-    if (selI !== null && !top.some(({ x }) => x[0] === selI)) {
-      const x = all.find((y) => y[0] === selI);
+    if (selIi >= 0 && !top.some(({ x }) => x[0] === selIi)) {
+      const x = all.find((y) => y[0] === selIi);
       if (x) top.push({ x, cum: 0 });
     }
-    return top.map(({ x: [i, e], cum: c }) => ({ key: String(i), name: ITEMS[i].name, sub: `${ITEMS[i].code} · ${cap(ITEMS[i].cat)}`, value: e.short, text: `${rm(e.short)}${c ? ` · ${Math.round((c / total) * 100)}%` : ""}`, selected: selI === i, tip: [["Short", rm(e.short)], ["Share of all shortage", `${Math.round((e.short / total) * 100)}%`], ["Outlets short on it", String(e.outlets)], ["Item-days short", `${e.ds} of ${e.days}`]] }));
-  }, [base, selO, selI]);
+    return top.map(({ x: [i, e], cum: c }) => {
+      const it = grid.items[i];
+      return { key: it.code, name: it.name, sub: `${it.code} · ${cap(it.cat)}`, value: e.short, text: `${rm(e.short)}${c ? ` · ${Math.round((c / total) * 100)}%` : ""}`, selected: selIi === i, tip: [["Short", rm(e.short)], ["Share of all shortage", `${Math.round((e.short / total) * 100)}%`], ["Outlets short on it", String(e.outlets)], ["Item-days short", `${e.ds} of ${e.days}`]] as [string, string][] };
+    });
+  }, [base, grid, selO, selIi]);
   const topShare = useMemo(() => {
     const t = itemRows.reduce((s, r) => s + r.value, 0);
-    const all = base.filter((x) => selO === null || x.o === selO).reduce((s, c) => s + c.short, 0) || 1;
+    const all = base.filter((x) => selO === null || grid.outlets[x.o].ok === selO).reduce((s, c) => s + c.short, 0) || 1;
     return Math.round((t / all) * 100);
-  }, [itemRows, base, selO]);
+  }, [itemRows, base, grid, selO]);
 
   // Day by day for what is chosen.
   const trend: DayPoint[] = useMemo(() => {
-    const sel = outletsIn(focus);
     return grid.days.map((day, k) => {
       let s = 0, n = 0;
+      const shortOf = new Map<number, number>(); // what each outlet was short that day
       for (const c of focus) {
         const v = c.vals[k];
         if (v === null) continue;
         n += v;
-        if (v < 0) s -= v;
+        shortOf.set(c.o, shortOf.get(c.o) ?? 0);
+        if (v < 0) {
+          s -= v;
+          shortOf.set(c.o, (shortOf.get(c.o) ?? 0) - v);
+        }
       }
-      const dayCounted = sel.reduce((a, o) => a + sumDays(OUTLETS[o], day.m, day.d, day.d), 0);
-      return { label: day.label, sub: day.sub, short: s, net: n, pct: dayCounted ? (s / dayCounted) * 100 : 0 };
+      // The share of sales only weighs an outlet's shortage against that outlet's own sales, and only where the sales file is loaded for the day.
+      // Dividing every outlet's shortage by the sales of the few that have a file would overstate it many times.
+      let withSales = 0, salesOfThose = 0;
+      for (const [o, sh] of shortOf) {
+        const sales = grid.daySales[o][k];
+        if (sales > 0) {
+          withSales += sh;
+          salesOfThose += sales;
+        }
+      }
+      return { label: day.label, sub: day.sub, short: s, net: n, pct: salesOfThose ? (withSales / salesOfThose) * 100 : null };
     });
   }, [focus, grid]);
 
   // Are the numbers fit to trust? Days without a stock count give no variance at all, and days without a GRN or a POS deduction give a less reliable one.
   const trust = useMemo(() => {
-    const rows = grid.trust.filter((t, o) => (region === "all" || regionOf(o) === region) && (!needle || (t.name + " " + t.area).toLowerCase().includes(needle) || ITEMS.some((it) => it.name.toLowerCase().includes(needle))));
-    const days = rows.reduce((s, t) => s + t.days, 0);
-    const complete = rows.reduce((s, t) => s + t.complete, 0);
-    return { rows: rows.filter((t) => t.complete < t.days).sort((a, b) => a.complete / a.days - b.complete / b.days).slice(0, 6), pct: days ? Math.round((complete / days) * 100) : 100, gaps: rows.filter((t) => t.complete < t.days).length, n: rows.length };
+    const list = grid.trust.filter((t, o) => (region === "all" || grid.outlets[o].region === region) && (!needle || `${t.name} ${t.area}`.toLowerCase().includes(needle) || grid.items.some((it) => it.name.toLowerCase().includes(needle))));
+    const days = list.reduce((s, t) => s + t.days, 0);
+    const complete = list.reduce((s, t) => s + t.complete, 0);
+    const gaps = list.filter((t) => t.complete < t.days);
+    return { rows: [...gaps].sort((a, b) => a.complete / a.days - b.complete / b.days).slice(0, 6), pct: days ? Math.round((complete / days) * 100) : 100, gaps: gaps.length, n: list.length };
   }, [grid, region, needle]);
 
   // The table narrows its own rows, on top of the filters at the head of the page.
@@ -177,64 +226,100 @@ function FoodVariance() {
   const tableRows = useMemo(() => {
     const t = tq.trim().toLowerCase();
     return focus
-      .filter((c) => (tpat === "all" || c.pattern === tpat) && (tsize === "all" || c.vals.some((v) => v !== null && v <= -CRIT_RM)) && (!t || (outletName(c.o) + " " + ITEMS[c.i].name + " " + ITEMS[c.i].code).toLowerCase().includes(t)))
+      .filter((c) => {
+        const it = grid.items[c.i];
+        return (tpat === "all" || c.pattern === tpat) && (tsize === "all" || c.vals.some((v) => v !== null && v <= -CRIT_RM)) && (!t || `${grid.outlets[c.o].name} ${it.name} ${it.code}`.toLowerCase().includes(t));
+      })
       .sort((a, b) => a.net - b.net);
-  }, [focus, tq, tpat, tsize]);
+  }, [focus, grid, tq, tpat, tsize]);
   const tv = useTableView(tableRows, {
     pageSize: 10,
-    resetKey: `${period}|${region}|${cat}|${q}|${selO}|${selI}|${tq}|${tpat}|${tsize}`,
-    sorts: { item: (c) => ITEMS[c.i].name, outlet: (c) => outletName(c.o), days: (c) => c.daysShort / c.days, net: (c) => c.net, last: (c) => c.last?.varq ?? 0, pattern: (c) => PAT_RANK[c.pattern] },
+    resetKey: `${span.from}|${span.to}|${dow}|${region}|${cat}|${q}|${selO}|${selI}|${tq}|${tpat}|${tsize}`,
+    sorts: { item: (c) => grid.items[c.i].name, outlet: (c) => grid.outlets[c.o].name, days: (c) => c.daysShort / c.days, net: (c) => c.net, last: (c) => c.last?.varq ?? 0, pattern: (c) => PAT_RANK[c.pattern] },
   });
 
   const reset = () => {
-    setPeriod("mtd");
+    setSpan(NO_SPAN);
+    setDow("all");
     setRegion("all");
     setCat("all");
     setQ("");
     setSelO(null);
     setSelI(null);
   };
-  const pickO = (k: string) => setSelO((s) => (s === +k ? null : +k));
-  const pickI = (k: string) => setSelI((s) => (s === +k ? null : +k));
+  const pickO = (k: string) => setSelO((s) => (s === k ? null : k));
+  const pickI = (k: string) => setSelI((s) => (s === k ? null : k));
   const pair = selO !== null && selI !== null && focus.length === 1 ? focus[0] : null;
-  const scope = selO !== null ? outletName(selO) : region === "all" ? "all outlets" : REGION_LABEL[region];
+  const scope = selOName ?? (region === "all" ? "all outlets" : REGION_LABEL[region]);
+
+  // The calendar reaches every saved day, not only the ones loaded so far.
+  const dates = rows.map((r) => r.iso).filter(Boolean).sort();
+  const min = bounds ? fromIso(bounds.min) : dates.length ? fromIso(dates[0]) : new Date(2026, 0, 1);
+  const max = bounds ? fromIso(bounds.max) : dates.length ? fromIso(dates[dates.length - 1]) : new Date(2026, 11, 31);
+  const isoMax = toIso(max);
+  const presets: DatePreset[] = [
+    { key: "all", label: "All", span: NO_SPAN },
+    { key: "latest", label: "Latest day", span: { from: isoMax, to: isoMax } },
+    { key: "d7", label: "Last 7 days", span: { from: toIso(new Date(max.getFullYear(), max.getMonth(), max.getDate() - 6)), to: isoMax } },
+    { key: "mtd", label: "This month", span: { from: toIso(new Date(max.getFullYear(), max.getMonth(), 1)), to: isoMax } },
+  ];
+  const catOptions = [{ value: "all", label: "All" }, ...[...new Set(grid.items.map((it) => it.cat))].sort().map((c) => ({ value: c, label: cap(c) }))];
+
+  const header = (
+    <>
+      <PageHeader title="Food variance" subtitle={<span className="text-base">What the count found against what the system expects, across the outlets. Click an outlet or an item to look at it.</span>} />
+      <VarianceViews current="/variance" />
+    </>
+  );
+
+  const filters = (
+    <FilterBar
+      active={[
+        ...(selO !== null ? [{ key: "so", label: `Outlet: ${selOName}`, onClear: () => setSelO(null) }] : []),
+        ...(selI !== null ? [{ key: "si", label: `Item: ${selIName}`, onClear: () => setSelI(null) }] : []),
+        ...(!isOpen(span) ? [{ key: "span", label: `Days: ${spanText(span)}`, onClear: () => setSpan(NO_SPAN) }] : []),
+        ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
+        ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
+        ...(cat !== "all" ? [{ key: "cat", label: `Category: ${cap(cat)}`, onClear: () => setCat("all") }] : []),
+        ...(q ? [{ key: "q", label: `Search: “${q}”`, onClear: () => setQ("") }] : []),
+      ]}
+      onClearAll={reset}
+      summary={`${scope} · ${periodLabel} · ${focus.length} outlet and item pairs counted`}
+    >
+      <FilterSearch value={q} onChange={setQ} placeholder="Search outlets or items" />
+      <DateRangeFilter label="Days" value={span} onChange={setSpan} min={min} max={max} dow={dow} onDowChange={setDow} presets={presets} />
+      <FilterSelect boxed label="Region" value={region} onChange={(v) => setRegion(v as "all" | Region)} options={[{ value: "all", label: "All regions" }, ...(Object.keys(REGION_LABEL) as Region[]).map((r) => ({ value: r, label: REGION_LABEL[r] }))]} />
+      <FilterSelect boxed label="Category" value={cat} onChange={setCat} options={catOptions} />
+    </FilterBar>
+  );
+
+  if (!grid.cells.length) {
+    return (
+      <>
+        {header}
+        {filters}
+        <Card className="gap-0 p-0 shadow-sm">
+          <div className="px-4 py-12 text-center">
+            <p className="font-semibold">No stock count loaded for these dates</p>
+            <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
+              {rows.length ? `${rows.length} outlet days are loaded, but none of them has a Stock Count file in these dates.` : "Nothing is loaded yet."} Upload the Stock Count files on the Upload page to see the variance.
+            </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Button nativeButton={false} render={<Link href="/upload" />}>Go to Upload</Button>
+              {!isOpen(span) || region !== "all" || cat !== "all" || q ? (
+                <Button variant="outline" onClick={reset}>Clear filters</Button>
+              ) : null}
+            </div>
+          </div>
+        </Card>
+      </>
+    );
+  }
 
   return (
     <>
-      <PageHeader
-        title="Food variance"
-        subtitle={
-          <>
-            What the count found against what the system expects, across the outlets. Click an outlet or an item to look at it.{" "}
-            {SHOW_SAMPLE ? <span className="ml-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span> : null}
-          </>
-        }
-      />
-      <p className="-mt-3 text-sm text-muted-foreground">
-        Looking for the real count of one outlet and one day, item by item? Open{" "}
-        <Link href="/variance/day" className="font-medium text-primary underline-offset-2 hover:underline">
-          One outlet and day
-        </Link>
-        .
-      </p>
-
-      <FilterBar
-        active={[
-          ...(selO !== null ? [{ key: "so", label: `Outlet: ${outletName(selO)}`, onClear: () => setSelO(null) }] : []),
-          ...(selI !== null ? [{ key: "si", label: `Item: ${ITEMS[selI].name}`, onClear: () => setSelI(null) }] : []),
-          ...(period !== "mtd" ? [{ key: "period", label: `Period: ${pd.label}`, onClear: () => setPeriod("mtd") }] : []),
-          ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
-          ...(cat !== "all" ? [{ key: "cat", label: `Category: ${CATS.find((c) => c.value === cat)!.label}`, onClear: () => setCat("all") }] : []),
-          ...(q ? [{ key: "q", label: `Search: “${q}”`, onClear: () => setQ("") }] : []),
-        ]}
-        onClearAll={reset}
-        summary={`${scope} · ${pd.label} · ${focus.length} outlet and item pairs counted`}
-      >
-        <FilterSearch value={q} onChange={setQ} placeholder="Search outlets or items" />
-        <FilterSelect boxed label="Period" value={period} onChange={setPeriod} options={VPERIODS.map((p) => ({ value: p.key, label: p.label }))} />
-        <FilterSelect boxed label="Region" value={region} onChange={(v) => setRegion(v as "all" | Region)} options={[{ value: "all", label: "All regions" }, ...(Object.keys(REGION_LABEL) as Region[]).map((r) => ({ value: r, label: REGION_LABEL[r] }))]} />
-        <FilterSelect boxed label="Category" value={cat} onChange={(v) => setCat(v as "all" | Cat)} options={CATS} />
-      </FilterBar>
+      {header}
+      {filters}
 
       <section aria-label="Summary">
         <Kpis
@@ -242,10 +327,12 @@ function FoodVariance() {
           columns={4}
           stacked
           kpis={[
-            { key: "short", count: rm(short), label: `short${shortDelta !== null ? ` · ${fmtDelta(shortDelta)} vs ${pd.prevLabel}` : ""}`, note: `The value of what the count found under what the system expects, ${pd.label}, ${scope}. Counted days only.` },
-            { key: "net", count: signed(net), label: "net variance · after what was over", note: "Short less over. This is what the stock is really down by." },
+            { key: "short", count: rm(short), label: `short${shortDelta !== null ? ` · ${fmtDelta(shortDelta)} vs ${prevLabel}` : ""}`, note: `The value of what the count found under what the system expects, ${periodLabel}, ${scope}. Counted days only.` },
+            { key: "net", count: signed(net), label: "net variance · after what was over", note: "Short less over. This is what the stock is really down by.", tone: net < 0 ? "danger" : undefined },
             { key: "repeat", count: String(repeat), label: `repeated shortages · of ${focus.length} pairs`, note: `An outlet and item that was short by ${rm(SHORT_RM)} or more on at least 3 days and on at least 40% of the days counted. One bad count is likely a mistake, many are likely a loss.`, tone: repeat ? "danger" : undefined },
-            { key: "fc", count: `${actualFc.toFixed(1)}%`, label: `food cost · ${points.toFixed(1)} points above ideal`, note: "Food cost as a share of sales, and how many points of it the shortage explains (food items only).", tone: points > 3 ? "danger" : points > 1.5 ? "warning" : undefined },
+            hasFc
+              ? { key: "fc", count: `${actualFc.toFixed(1)}%`, label: `food cost · ${points.toFixed(1)} points above ideal`, note: "Food cost as a share of sales, and how many points of it the shortage explains (food items only). Counted from the days that have both the sales file and the stock movement file.", tone: points > 3 ? "danger" : points > 1.5 ? "warning" : undefined }
+              : { key: "fc", count: "n/a", label: "food cost · needs sales and movement", note: "Food cost needs the sales file and the stock movement file for the same days. Upload them on the Upload page to see it." },
           ]}
         />
       </section>
@@ -255,14 +342,14 @@ function FoodVariance() {
           <div className="flex min-w-0 flex-col gap-3 border-b p-6 lg:col-span-6 lg:border-r lg:border-b-0">
             <div>
               <h2 className="text-base font-semibold">Short, by outlet</h2>
-              <p className="text-xs text-muted-foreground">{selI !== null ? `Only ${ITEMS[selI].name}. ` : ""}The ten outlets that were short the most. Click one to look at it.</p>
+              <p className="text-xs text-muted-foreground">{selI !== null ? `Only ${selIName}. ` : ""}The ten outlets that were short the most. Click one to look at it.</p>
             </div>
             <ShortBars rows={outletRows} hasSelection={selO !== null} onPick={pickO} noun="outlet" label={`Value short by outlet. Largest is ${outletRows[0]?.name ?? "none"}.`} />
           </div>
           <div className="flex min-w-0 flex-col gap-3 p-6 lg:col-span-6">
             <div>
               <h2 className="text-base font-semibold">Short, by item</h2>
-              <p className="text-xs text-muted-foreground">{selO !== null ? `Only ${outletName(selO)}. ` : ""}The items that were short the most, with their running share of all the shortage. These {Math.min(itemRows.length, 12)} make up {topShare}%.</p>
+              <p className="text-xs text-muted-foreground">{selO !== null ? `Only ${selOName}. ` : ""}The items that were short the most, with their running share of all the shortage. These {Math.min(itemRows.length, 12)} make up {topShare}%.</p>
             </div>
             <ShortBars rows={itemRows} hasSelection={selI !== null} onPick={pickI} noun="item" label={`Value short by item. Largest is ${itemRows[0]?.name ?? "none"}.`} />
           </div>
@@ -273,11 +360,11 @@ function FoodVariance() {
         <section aria-label="Trend and trust" className="grid lg:grid-cols-12">
           <div className="flex min-w-0 flex-col gap-3 border-b p-6 lg:col-span-7 lg:border-r lg:border-b-0">
             <div>
-              <h2 className="text-base font-semibold">{pair ? `${ITEMS[pair.i].name} at ${outletName(pair.o)}` : "Short, day by day"}</h2>
+              <h2 className="text-base font-semibold">{pair ? `${grid.items[pair.i].name} at ${grid.outlets[pair.o].name}` : "Short, day by day"}</h2>
               <p className="text-xs text-muted-foreground">
                 {pair
-                  ? `Short on ${pair.daysShort} of ${pair.days} days counted. Last count: expected ${pair.last?.sys} ${ITEMS[pair.i].uom}, counted ${pair.last?.phys} ${ITEMS[pair.i].uom}.`
-                  : `${scope[0].toUpperCase() + scope.slice(1)}${selI !== null ? `, ${ITEMS[selI].name}` : ""}. Columns are what was short, the line is that as a share of the day's sales.`}
+                  ? `Short on ${pair.daysShort} of ${pair.days} days counted. Last count: expected ${pair.last?.sys} ${grid.items[pair.i].uom}, counted ${pair.last?.phys} ${grid.items[pair.i].uom}.`
+                  : `${scope[0].toUpperCase() + scope.slice(1)}${selI !== null ? `, ${selIName}` : ""}. Columns are what was short. The line is the shortage as a share of sales, worked out only for outlets that have the sales file for that day, so it has gaps.`}
               </p>
             </div>
             <DayTrend data={trend} label="What was short each day, with its share of the day's sales as a line." />
@@ -357,34 +444,38 @@ function FoodVariance() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {tv.rows.map((c) => (
-                <TableRow key={`${c.o}-${c.i}`}>
-                  <TableCell className="pl-3">
-                    <button type="button" onClick={() => setSelI(c.i)} aria-label={`Look at ${ITEMS[c.i].name}`} className={cn("rounded text-left font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring", selI === c.i && "text-primary")}>
-                      {ITEMS[c.i].name}
-                    </button>
-                    <span className="block text-xs text-muted-foreground">{ITEMS[c.i].code} · {cap(ITEMS[c.i].cat)}</span>
-                  </TableCell>
-                  <TableCell>
-                    <button type="button" onClick={() => setSelO(c.o)} aria-label={`Look at ${outletName(c.o)}`} className={cn("rounded text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring", selO === c.o && "font-medium text-primary")}>
-                      {outletName(c.o)}
-                    </button>
-                  </TableCell>
-                  <TableCell className="text-right tabular-nums">{c.daysShort} of {c.days}</TableCell>
-                  <TableCell className={cn("text-right font-semibold tabular-nums", signTone(c.net))}>{signed(c.net)}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {c.last ? (
-                      <>
-                        {c.last.phys} {ITEMS[c.i].uom}
-                        <span className="block text-xs text-muted-foreground">expected {c.last.sys}</span>
-                      </>
-                    ) : (
-                      "–"
-                    )}
-                  </TableCell>
-                  <TableCell className="pr-3 text-right"><PatternMark p={c.pattern} /></TableCell>
-                </TableRow>
-              ))}
+              {tv.rows.map((c) => {
+                const it = grid.items[c.i];
+                const o = grid.outlets[c.o];
+                return (
+                  <TableRow key={`${o.ok}-${it.code}`}>
+                    <TableCell className="pl-3">
+                      <button type="button" onClick={() => setSelI(it.code)} aria-label={`Look at ${it.name}`} className={cn("rounded text-left font-medium outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring", selI === it.code && "text-primary")}>
+                        {it.name}
+                      </button>
+                      <span className="block text-xs text-muted-foreground">{it.code} · {cap(it.cat)}</span>
+                    </TableCell>
+                    <TableCell>
+                      <button type="button" onClick={() => setSelO(o.ok)} aria-label={`Look at ${o.name}`} className={cn("rounded text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring", selO === o.ok && "font-medium text-primary")}>
+                        {o.name}
+                      </button>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{c.daysShort} of {c.days}</TableCell>
+                    <TableCell className={cn("text-right font-semibold tabular-nums", signTone(c.net))}>{signed(c.net)}</TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {c.last ? (
+                        <>
+                          {c.last.phys} {it.uom}
+                          <span className="block text-xs text-muted-foreground">expected {c.last.sys}</span>
+                        </>
+                      ) : (
+                        "–"
+                      )}
+                    </TableCell>
+                    <TableCell className="pr-3 text-right"><PatternMark p={c.pattern} /></TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
           {!tableRows.length ? (
@@ -400,11 +491,9 @@ function FoodVariance() {
       <Card className="gap-1 p-6 shadow-sm">
         <h2 className="text-base font-semibold">Why it happened</h2>
         <p className="text-sm text-muted-foreground">
-          Planned. The reason for a shortage (wastage, a transfer, a counting mistake, a loss) and who is looking into it are not recorded yet. They need to be saved with the count, so they come with the real data.
+          Planned. The reason for a shortage (wastage, a transfer, a counting mistake, a loss) and who is looking into it are not recorded yet. They need to be saved with the count.
         </p>
       </Card>
     </>
   );
 }
-
-export default withSalesVersion(FoodVariance);

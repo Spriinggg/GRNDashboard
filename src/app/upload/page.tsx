@@ -20,6 +20,7 @@ import { useTableView } from "@/hooks/use-table-view";
 import { dKey, fmtD, outletsOf, toIsoDate } from "@/lib/calc";
 import { confirmDialog } from "@/lib/notify";
 import { CHANNELS } from "@/lib/channel-mock";
+import type { ChannelKey } from "@/lib/channel-mock";
 import { NO_SPAN, dowText, fromIso, inFilter, isOpen, spanText, toIso, type DateSpan, type Dow } from "@/lib/date-span";
 import type { DatePreset } from "@/components/date-range-filter";
 import type { Day, Kind } from "@/lib/types";
@@ -37,6 +38,7 @@ const SOURCES: { kind: Kind; title: string; hint: string; accept: string; requir
   { kind: "checklist", title: "Checklists", hint: "Checklist Reports, .xlsx", accept: ".xlsx,.xls", required: false, logo: { type: "img", src: "/logos/treeams.png", name: "TreeAMS" }, loaded: () => false },
 ];
 const CHANNEL_LOGOS = CHANNELS.filter((c) => c.key !== "walkin");
+const CHANNEL_BY_KEY = Object.fromEntries(CHANNELS.map((c) => [c.key, c])) as Record<ChannelKey, (typeof CHANNELS)[number]>;
 const SHOW_LABEL: Record<string, string> = { all: "All days", missing: "Something missing", ok: "Complete" };
 
 const fmtTs = (iso?: string) => {
@@ -45,7 +47,18 @@ const fmtTs = (iso?: string) => {
   return isNaN(+d) ? "" : d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 };
 
-type DayRow = { key: string; outlet: string; date: string; iso: string; sample: boolean; sales: boolean; channels: boolean; count: boolean; movement: boolean; grn: boolean; complete: boolean; items: number; by: string; at: string; files: string[] };
+// The delivery channels a day has figures for, in a fixed order: the App, then Grab, Shopee and FoodPanda. The platform files fill
+// day.platforms (Apps is the US Pizza App). The older single figure per channel in day.channels counts too.
+const CH_ORDER: ChannelKey[] = ["app", "grab", "shopee", "panda"];
+const PLATFORM_CH = { grab: "grab", shopee: "shopee", apps: "app", panda: "panda" } as const;
+function channelsOf(d: Day): ChannelKey[] {
+  const has = new Set<ChannelKey>();
+  for (const [k, v] of Object.entries(d.platforms ?? {})) if (v && k in PLATFORM_CH) has.add(PLATFORM_CH[k as keyof typeof PLATFORM_CH]);
+  for (const k of ["grab", "shopee", "panda", "app"] as const) if (d.channels?.[k]) has.add(k);
+  return CH_ORDER.filter((k) => has.has(k));
+}
+
+type DayRow = { key: string; outlet: string; date: string; iso: string; sample: boolean; sales: boolean; channels: boolean; chs: ChannelKey[]; count: boolean; movement: boolean; grn: boolean; complete: boolean; items: number; by: string; at: string; files: string[] };
 
 function SourceCard({ source, loadedText, names, over, setOver, onFiles, disabled }: { source: (typeof SOURCES)[number]; loadedText: string; names: string[]; over: boolean; setOver: (on: boolean) => void; onFiles: (files: File[]) => void; disabled: boolean }) {
   const input = useRef<HTMLInputElement>(null);
@@ -141,8 +154,9 @@ export default function Upload() {
       Object.keys(store)
         .map((key) => {
           const d = store[key];
-          const [sales, channels, count, movement, grn] = [!!d.sales, !!(d.channels || d.platforms), !!d.nCounts, !!d.mv, !!d.grns?.length];
-          return { key, outlet: d.outlet, date: d.date, iso: toIsoDate(d.date), sample: d.sample, sales, channels, count, movement, grn, complete: sales && count && movement && grn, items: d.items?.length ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", files: d.files ?? [] };
+          const chs = channelsOf(d);
+          const [sales, channels, count, movement, grn] = [!!d.sales, chs.length > 0, !!d.nCounts, !!d.mv, !!d.grns?.length];
+          return { key, outlet: d.outlet, date: d.date, iso: toIsoDate(d.date), sample: d.sample, sales, channels, chs, count, movement, grn, complete: sales && count && movement && grn, items: d.items?.length ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", files: d.files ?? [] };
         })
         .sort((a, b) => dKey(b.date) - dKey(a.date) || a.outlet.localeCompare(b.outlet)),
     [store],
@@ -154,7 +168,7 @@ export default function Upload() {
   const view = useTableView(filtered, {
     pageSize: 10,
     resetKey: `${q}|${show}|${span.from}|${span.to}|${dow}`,
-    sorts: { date: (r) => dKey(r.date), outlet: (r) => r.outlet, sales: (r) => Number(r.sales), channels: (r) => Number(r.channels), count: (r) => Number(r.count), movement: (r) => Number(r.movement), grn: (r) => Number(r.grn), items: (r) => r.items, at: (r) => r.at },
+    sorts: { date: (r) => dKey(r.date), outlet: (r) => r.outlet, sales: (r) => Number(r.sales), channels: (r) => r.chs.length, count: (r) => Number(r.count), movement: (r) => Number(r.movement), grn: (r) => Number(r.grn), items: (r) => r.items, at: (r) => r.at },
   });
   const isos = rows.map((r) => r.iso).filter(Boolean).sort();
   const min = bounds ? fromIso(bounds.min) : isos.length ? fromIso(isos[0]) : new Date(2026, 0, 1);
@@ -302,7 +316,17 @@ export default function Upload() {
                     </TableCell>
                     <TableCell className="font-medium" title={r.files.join("\n")}>{r.outlet}</TableCell>
                     <TableCell><CheckStatus ok={r.sales} yes="Loaded" no="Missing" /></TableCell>
-                    <TableCell>{r.channels ? <CheckStatus ok yes="Loaded" no="Missing" /> : <span className="text-sm text-muted-foreground">None</span>}</TableCell>
+                    <TableCell>
+                      {r.chs.length ? (
+                        <span className="flex items-center gap-3 whitespace-nowrap">
+                          {r.chs.map((k) => (
+                            <ChannelLogo key={k} channel={CHANNEL_BY_KEY[k]} size="chip" />
+                          ))}
+                        </span>
+                      ) : (
+                        <span className="text-sm text-muted-foreground">None</span>
+                      )}
+                    </TableCell>
                     <TableCell><CheckStatus ok={r.count} yes="Loaded" no="Missing" /></TableCell>
                     <TableCell><CheckStatus ok={r.movement} yes="Loaded" no="Missing" /></TableCell>
                     <TableCell><CheckStatus ok={r.grn} yes="Loaded" no="Missing" /></TableCell>
