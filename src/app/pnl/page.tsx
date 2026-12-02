@@ -3,7 +3,8 @@ import { withSalesVersion } from "@/components/with-sales-version";
 
 import { SHOW_SAMPLE } from "@/lib/flags";
 import { ArrowLeft, ChevronRight } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useData } from "@/components/data-provider";
 import { fmtDelta, fmtFull } from "@/components/drill-chart";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { FilterSelect } from "@/components/filter-select";
@@ -21,9 +22,10 @@ import { useTableView } from "@/hooks/use-table-view";
 import { PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, periodKeyOfSpan, periodOf, spanOfRanges } from "@/lib/overview-mock";
 import type { PeriodKey } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
-import { BASIS_LABEL, costOf, grossOf, marginOf, pnlOne, pnlTrend, pnlView } from "@/lib/pnl-mock";
+import { BASIS_LABEL, costOf, grossOf, marginOf, pnlOne, pnlView } from "@/lib/pnl-mock";
 import type { Basis, OutletPnl } from "@/lib/pnl-mock";
-import { isOpen } from "@/lib/date-span";
+import { realFoodByName, withRealFood, totalRealFood, pnlTrendReal } from "@/lib/pnl-real";
+import { NO_SPAN, isOpen } from "@/lib/date-span";
 import { cn } from "@/lib/utils";
 
 const pc = (v: number, of: number) => (of ? `${((v / of) * 100).toFixed(1)}%` : "0%");
@@ -50,19 +52,43 @@ function ProfitAndLoss() {
   const [period, setPeriod] = useState<PeriodKey>("mtd");
   const [region, setRegion] = useState<"all" | Region>("all");
   const [q, setQ] = useState("");
-  const [basis, setBasis] = useState<Basis>("grn");
+  const [basis, setBasis] = useState<Basis>("used");
   const [outlet, setOutlet] = useState<string | null>(null);
   const [tq, setTq] = useState("");
   const [tmargin, setTmargin] = useState<TMargin>("all");
   const [tflag, setTflag] = useState<TFlag>("all");
 
   const pd = periodOf(period);
-  const view = useMemo(() => pnlView(region, period, q), [region, period, q]);
-  const one = useMemo(() => (outlet ? pnlOne(outlet, period) : null), [outlet, period]);
+
+  // Cost of food and gross profit come from the real stock files. The dates this period covers (and the period before it,
+  // for the comparison) are loaded on demand; the year is loaded too so the month trend is complete.
+  const { store, ensureRange } = useData();
+  const span = useMemo(() => spanOfRanges(pd.ranges), [pd]);
+  const prevPeriodSpan = useMemo(() => (pd.prev ? spanOfRanges(pd.prev) : null), [pd]);
+  useEffect(() => {
+    void ensureRange(NO_SPAN);
+  }, [ensureRange]);
+  const realCur = useMemo(() => realFoodByName(store, span), [store, span]);
+  const realPrev = useMemo(() => (prevPeriodSpan ? realFoodByName(store, prevPeriodSpan) : null), [store, prevPeriodSpan]);
+
+  // The sample builders give real net sales and fees; we put the real cost of food on top of them per outlet.
+  const baseView = useMemo(() => pnlView(region, period, q), [region, period, q]);
+  const view = useMemo(() => {
+    const rows = baseView.rows.map((r) => ({ ...r, p: withRealFood(r.p, r.name, realCur), prev: r.prev && realPrev ? withRealFood(r.prev, r.name, realPrev) : r.prev }));
+    const names = rows.map((r) => r.name);
+    const total = totalRealFood(baseView.total, names, realCur);
+    const prevTotal = baseView.prevTotal && realPrev ? totalRealFood(baseView.prevTotal, names, realPrev) : baseView.prevTotal;
+    return { rows, total, prevTotal };
+  }, [baseView, realCur, realPrev]);
+  const one = useMemo(() => {
+    if (!outlet) return null;
+    const o = pnlOne(outlet, period);
+    return { p: withRealFood(o.p, outlet, realCur), prev: o.prev && realPrev ? withRealFood(o.prev, outlet, realPrev) : o.prev };
+  }, [outlet, period, realCur, realPrev]);
   const p = one ? one.p : view.total;
   const prev = one ? one.prev : view.prevTotal;
   const names = useMemo(() => (outlet ? [outlet] : view.rows.map((r) => r.name)), [outlet, view]);
-  const trend = useMemo(() => pnlTrend(names, basis), [names, basis]);
+  const trend = useMemo(() => pnlTrendReal(store, names, basis), [store, names, basis]);
 
   const netMargin = marginOf(view.total, basis) * 100;
   const margin = marginOf(p, basis) * 100;
@@ -97,9 +123,11 @@ function ProfitAndLoss() {
   // Rank of one outlet in its region, for the line under the title when an outlet is open.
   const rank = useMemo(() => {
     if (!outlet) return null;
-    const all = pnlView(region, period, "").rows.sort((a, b) => grossOf(b.p, basis) - grossOf(a.p, basis));
+    const all = pnlView(region, period, "").rows
+      .map((r) => ({ ...r, p: withRealFood(r.p, r.name, realCur) }))
+      .sort((a, b) => grossOf(b.p, basis) - grossOf(a.p, basis));
     return { n: all.length, i: all.findIndex((r) => r.name === outlet) + 1 };
-  }, [outlet, region, period, basis]);
+  }, [outlet, region, period, basis, realCur]);
 
   // The table narrows its own rows, on top of the filters at the head of the page.
   const tNarrowed = !!tq || tmargin !== "all" || tflag !== "all";
@@ -124,7 +152,7 @@ function ProfitAndLoss() {
     setPeriod("mtd");
     setRegion("all");
     setQ("");
-    setBasis("grn");
+    setBasis("used");
   };
 
   const gap = p.grn - p.used;
@@ -170,7 +198,7 @@ function ProfitAndLoss() {
           ...(period !== "mtd" ? [{ key: "period", label: `Dates: ${pd.label}`, onClear: () => setPeriod("mtd") }] : []),
           ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
           ...(q ? [{ key: "q", label: `Outlet: “${q}”`, onClear: () => setQ("") }] : []),
-          ...(basis !== "grn" ? [{ key: "basis", label: `Cost of food: ${BASIS_LABEL[basis]}`, onClear: () => setBasis("grn") }] : []),
+          ...(basis !== "used" ? [{ key: "basis", label: `Cost of food: ${BASIS_LABEL[basis]}`, onClear: () => setBasis("used") }] : []),
         ]}
         onClearAll={reset}
         summary={`${outlet ? outlet : `${view.rows.length} outlets`} · ${pd.label} · cost of food is ${BASIS_LABEL[basis].toLowerCase()}`}
