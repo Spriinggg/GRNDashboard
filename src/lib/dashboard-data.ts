@@ -4,6 +4,12 @@
 // use the real files and are built in the page. Replace the sample builders with queries when the real reports exist.
 import { CHANNEL_KEYS } from "@/lib/channel-mock";
 import type { ChannelKey } from "@/lib/channel-mock";
+import { SHOW_SAMPLE } from "@/lib/flags";
+import { norm } from "@/lib/calc";
+import { dayRows } from "@/lib/checks";
+import { realFoodByName, totalRealFood } from "@/lib/pnl-real";
+import { buildRealGrid } from "@/lib/variance-real";
+import type { Store, Checklist } from "@/lib/types";
 import { fromIso, toIso } from "@/lib/date-span";
 import type { DateSpan, Dow } from "@/lib/date-span";
 import { TARGET as LABOUR_TARGET, byDay as labourByDay, labourGrid, aggregate as labourAgg, otPct, pctOf as labourPct, perHour } from "@/lib/labour-mock";
@@ -13,6 +19,7 @@ import { addPnl, grossOf, marginOf, pnlOf } from "@/lib/pnl-mock";
 import type { Pnl } from "@/lib/pnl-mock";
 import { CTYPES, CTYPE_LABEL, TARGET as TREAMS_TARGET, aggregate as treamsAgg, pctOf as treamsPct, treamsGrid } from "@/lib/treeams-mock";
 import type { CType } from "@/lib/treeams-mock";
+import { aggregate as treamsRealAgg, gridOf as treamsGridOf, pctOf as treamsRealPct } from "@/lib/treeams-real";
 import { ITEMS, buildGrid } from "@/lib/variance-mock";
 
 // Sample data covers 1 Sep to the latest day. A longer range would make the sample builders slow for no gain.
@@ -80,8 +87,10 @@ export type Overview = {
   treeams: { pct: number; ptsVsBefore: number | null; under: number; of: number; notStarted: number; byType: { type: CType; label: string; pct: number }[] };
 };
 
-// `pool` is the outlets the filters let through, as positions in OUTLETS.
-export function buildOverview(span: DateSpan, pool: number[], dow: Dow = "all"): Overview {
+// `pool` is the outlets the filters let through, as positions in OUTLETS. When `store` is given, the cost of food, gross
+// profit and food variance come from the uploaded stock files (the same source as the Profit & loss and Food variance
+// pages); without it, or in sample mode, the sample builders are used.
+export function buildOverview(span: DateSpan, pool: number[], dow: Dow = "all", store?: Store, grnDocs: string[] = [], checklist?: Checklist): Overview {
   const ranges = spanToRangesDow(span, dow);
   const prevSpan = previousSpan(span);
   const prev = prevSpan ? spanToRangesDow(prevSpan, dow) : [];
@@ -100,8 +109,12 @@ export function buildOverview(span: DateSpan, pool: number[], dow: Dow = "all"):
     }
     return { name: n, p };
   });
-  const total = tot as Pnl | null;
-  const before = totPrev as Pnl | null;
+  // The real cost of food from the stock files, put on top of the real net sales and fees. Food used = money().actual,
+  // the same figure the Food variance page shows. In sample mode realFoodByName is empty, so the sample food is kept.
+  const realCur = store ? realFoodByName(store, span, dow) : null;
+  const realBefore = store && prevSpan ? realFoodByName(store, prevSpan, dow) : null;
+  const total = tot ? (realCur ? totalRealFood(tot, names, realCur) : tot) : null;
+  const before = totPrev ? (realBefore ? totalRealFood(totPrev, names, realBefore) : totPrev) : null;
   const net = total?.sales ?? 0;
   const gross = total ? grossOf(total, "used") : 0;
   const margin = total ? marginOf(total, "used") * 100 : 0;
@@ -114,20 +127,44 @@ export function buildOverview(span: DateSpan, pool: number[], dow: Dow = "all"):
   const top = [...per].sort((x, y) => y.p.sales - x.p.sales).slice(0, 3).map((x) => ({ name: x.name, area: OUTLETS.find((o) => o.name === x.name)!.area, net: x.p.sales }));
   const channels = CHANNEL_KEYS.map((key) => ({ key, net: total?.byChannel[key] ?? 0, share: net ? ((total?.byChannel[key] ?? 0) / net) * 100 : 0 })).sort((a, b) => b.net - a.net);
 
-  // Food variance over the same dates.
-  const poolSet = new Set(pool);
-  const grid = buildGrid(ranges);
-  const cells = grid.cells.filter((c) => poolSet.has(c.o));
-  const short = cells.reduce((s, c) => s + c.short, 0);
-  const shortBefore = hasPrev ? buildGrid(prev).cells.filter((c) => poolSet.has(c.o)).reduce((s, c) => s + c.short, 0) : null;
-  const repeat = cells.filter((c) => c.pattern === "repeat");
-  const byItem = new Map<number, number>();
-  const byOutlet = new Map<number, number>();
-  for (const c of cells) {
-    byItem.set(c.i, (byItem.get(c.i) ?? 0) + c.short);
-    byOutlet.set(c.o, (byOutlet.get(c.o) ?? 0) + c.short);
-  }
+  // Food variance over the same dates. The real stock files when they are loaded (so the card agrees with the Food
+  // variance page), the sample grid otherwise.
   const rank = (m: Map<number, number>, name: (k: number) => string) => [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => ({ name: name(k), short: v }));
+  let food: Overview["food"];
+  if (store && !SHOW_SAMPLE) {
+    const rows = dayRows(store, grnDocs);
+    const poolNorm = new Set(names.map((n) => norm(n)));
+    const rgrid = buildRealGrid(rows, store, span, dow);
+    const cells = rgrid.cells.filter((c) => poolNorm.has(norm(rgrid.outlets[c.o].name)));
+    const short = cells.reduce((s, c) => s + c.short, 0);
+    let shortBefore: number | null = null;
+    if (prevSpan) {
+      const pg = buildRealGrid(rows, store, prevSpan, dow);
+      shortBefore = pg.cells.filter((c) => poolNorm.has(norm(pg.outlets[c.o].name))).reduce((s, c) => s + c.short, 0);
+    }
+    const repeat = cells.filter((c) => c.pattern === "repeat");
+    const byItem = new Map<number, number>();
+    const byOutlet = new Map<number, number>();
+    for (const c of cells) {
+      byItem.set(c.i, (byItem.get(c.i) ?? 0) + c.short);
+      byOutlet.set(c.o, (byOutlet.get(c.o) ?? 0) + c.short);
+    }
+    food = { short, shortPct: net ? (short / net) * 100 : 0, delta: change(short, shortBefore), repeated: repeat.length, outletsWithRepeat: new Set(repeat.map((c) => c.o)).size, items: rank(byItem, (k) => rgrid.items[k].name), outlets: rank(byOutlet, (k) => rgrid.outlets[k].name) };
+  } else {
+    const poolSet = new Set(pool);
+    const grid = buildGrid(ranges);
+    const cells = grid.cells.filter((c) => poolSet.has(c.o));
+    const short = cells.reduce((s, c) => s + c.short, 0);
+    const shortBefore = hasPrev ? buildGrid(prev).cells.filter((c) => poolSet.has(c.o)).reduce((s, c) => s + c.short, 0) : null;
+    const repeat = cells.filter((c) => c.pattern === "repeat");
+    const byItem = new Map<number, number>();
+    const byOutlet = new Map<number, number>();
+    for (const c of cells) {
+      byItem.set(c.i, (byItem.get(c.i) ?? 0) + c.short);
+      byOutlet.set(c.o, (byOutlet.get(c.o) ?? 0) + c.short);
+    }
+    food = { short, shortPct: net ? (short / net) * 100 : 0, delta: change(short, shortBefore), repeated: repeat.length, outletsWithRepeat: new Set(repeat.map((c) => c.o)).size, items: rank(byItem, (k) => ITEMS[k].name), outlets: rank(byOutlet, (k) => OUTLETS[k].name) };
+  }
 
   // Labour and Treeams: the outlet's own share, so the count of outlets over the target is real for these dates.
   const lg = labourGrid(ranges);
@@ -135,10 +172,30 @@ export function buildOverview(span: DateSpan, pool: number[], dow: Dow = "all"):
   const lb = hasPrev ? labourAgg(labourGrid(prev), pool) : null;
   const overLabour = pool.filter((o) => labourPct(labourAgg(lg, [o])) > LABOUR_TARGET).length;
 
-  const tg = treamsGrid(ranges);
-  const ta = treamsAgg(tg, pool);
-  const tb = hasPrev ? treamsAgg(treamsGrid(prev), pool) : null;
-  const underTreams = pool.filter((o) => treamsPct(treamsAgg(tg, [o])) < TREAMS_TARGET).length;
+  // Treeams: the real checklist report when it is loaded (so the card agrees with the Treeams page), the sample grid otherwise.
+  let treeams: Overview["treeams"];
+  if (checklist && Object.keys(checklist).length && !SHOW_SAMPLE) {
+    const poolNorm = new Set(names.map((n) => norm(n)));
+    const g = treamsGridOf(checklist, { key: "ov", label: "", from: span.from, to: span.to });
+    const pick = g.outlets.map((_, i) => i).filter((i) => poolNorm.has(norm(g.outlets[i].name)));
+    const a = treamsRealAgg(g, pick);
+    const pct = treamsRealPct(a);
+    const under = pick.filter((i) => treamsRealPct(treamsRealAgg(g, [i])) < TREAMS_TARGET).length;
+    let ptsVsBefore: number | null = null;
+    if (prevSpan) {
+      const pg = treamsGridOf(checklist, { key: "ovp", label: "", from: prevSpan.from, to: prevSpan.to });
+      const ppick = pg.outlets.map((_, i) => i).filter((i) => poolNorm.has(norm(pg.outlets[i].name)));
+      const pa = treamsRealAgg(pg, ppick);
+      ptsVsBefore = pa.exp ? pct - treamsRealPct(pa) : null;
+    }
+    treeams = { pct, ptsVsBefore, under, of: pick.length, notStarted: a.notStarted, byType: CTYPES.map((t) => ({ type: t, label: CTYPE_LABEL[t], pct: treamsRealPct(a.byType[t]) })) };
+  } else {
+    const tg = treamsGrid(ranges);
+    const ta = treamsAgg(tg, pool);
+    const tb = hasPrev ? treamsAgg(treamsGrid(prev), pool) : null;
+    const underTreams = pool.filter((o) => treamsPct(treamsAgg(tg, [o])) < TREAMS_TARGET).length;
+    treeams = { pct: treamsPct(ta), ptsVsBefore: tb ? treamsPct(ta) - treamsPct(tb) : null, under: underTreams, of: pool.length, notStarted: ta.notStarted, byType: CTYPES.map((t) => ({ type: t, label: CTYPE_LABEL[t], pct: treamsPct(ta.byType[t]) })) };
+  }
 
   return {
     days: spanDaysOf(ranges),
@@ -147,9 +204,9 @@ export function buildOverview(span: DateSpan, pool: number[], dow: Dow = "all"):
     sales: { net, delta: change(net, before?.sales ?? null), daily, top },
     channels,
     pnl: { gross, margin, marginPts: marginBefore === null ? null : margin - marginBefore, fees: total?.fees.total ?? 0, food: total?.used ?? 0, feesPct: net ? ((total?.fees.total ?? 0) / net) * 100 : 0, foodPct: net ? ((total?.used ?? 0) / net) * 100 : 0 },
-    food: { short, shortPct: net ? (short / net) * 100 : 0, delta: change(short, shortBefore), repeated: repeat.length, outletsWithRepeat: new Set(repeat.map((c) => c.o)).size, items: rank(byItem, (k) => ITEMS[k].name), outlets: rank(byOutlet, (k) => OUTLETS[k].name) },
+    food,
     labour: { pct: labourPct(la), ptsVsBefore: lb ? labourPct(la) - labourPct(lb) : null, over: overLabour, of: pool.length, ot: otPct(la), perHour: perHour(la), daily: labourByDay(lg, pool).map((d) => ({ label: d.label, pct: d.pct })) },
-    treeams: { pct: treamsPct(ta), ptsVsBefore: tb ? treamsPct(ta) - treamsPct(tb) : null, under: underTreams, of: pool.length, notStarted: ta.notStarted, byType: CTYPES.map((t) => ({ type: t, label: CTYPE_LABEL[t], pct: treamsPct(ta.byType[t]) })) },
+    treeams,
   };
 }
 

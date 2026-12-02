@@ -59,7 +59,7 @@ const METRIC_LEGEND: Record<MapMetric, { figure: string; hot: string }> = {
 };
 
 function Dashboard() {
-  const { store, grnDocs, daysByOutlet, ensureRange } = useData();
+  const { store, grnDocs, daysByOutlet, checklist, ensureRange } = useData();
   const router = useRouter();
   const go = (href: string) => () => router.push(href);
   const [span, setSpan] = useState<DateSpan>(MTD);
@@ -72,17 +72,18 @@ function Dashboard() {
   const [metric, setMetric] = useState<MapMetric>("sales");
   const needle = q.trim().toLowerCase();
   const prev = previousSpan(span);
-  // The real-file cards (Count & GRN, Uploads) read the days in these dates, so make sure they are loaded.
+  // The real-file cards (Count & GRN, Uploads, Profit & loss, Food variance) read the days in these dates — and the days
+  // before them, for the comparison — so make sure they are loaded.
   useEffect(() => {
-    void ensureRange(span);
-  }, [ensureRange, span]);
+    void ensureRange(prev ? { from: prev.from, to: span.to } : span);
+  }, [ensureRange, span, prev]);
   const label = PRESETS.find((p) => p.span.from === span.from && p.span.to === span.to)?.label;
 
   // The outlets the search and region let through, then the one picked on the map if there is one.
   const base = useMemo(() => OUTLETS.map((_, o) => o).filter((o) => (region === "all" || OUTLETS[o].region === region) && (!needle || (OUTLETS[o].name + " " + OUTLETS[o].area).toLowerCase().includes(needle))), [region, needle]);
   const pool = useMemo(() => (picked ? OUTLETS.map((_, o) => o).filter((o) => OUTLETS[o].name === picked) : base), [picked, base]);
   const poolNames = useMemo(() => new Set(pool.map((o) => OUTLETS[o].name.toLowerCase())), [pool]);
-  const ov = useMemo(() => buildOverview(span, pool, dow), [span, pool, dow]);
+  const ov = useMemo(() => buildOverview(span, pool, dow, store, grnDocs, checklist), [span, pool, dow, store, grnDocs, checklist]);
   const metrics = useMemo(() => outletMetrics(span, dow), [span, dow]);
 
   // Real files: Count & GRN, Outlets and Uploads. Outlets use the latest loaded day, the other two the dates chosen.
