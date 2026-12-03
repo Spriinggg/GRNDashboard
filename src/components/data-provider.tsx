@@ -21,8 +21,11 @@ import type { DialogItem } from "@/lib/notify";
 export type UploadProgress = { done: number; total: number; name: string; stage: "reading" | "saving" };
 const UPLOAD_TOAST = "upload";
 // A file bigger than this is refused before parsing. A single outlet-day export is well under a megabyte; a whole-network,
-// multi-week dump can be tens of MB, which freezes the tab while the browser reads it. Export one outlet at a time instead.
-const MAX_FILE_BYTES = 15 * 1024 * 1024;
+// multi-week dump can be tens of MB. The browser reads it on the main thread, so a very large file makes the tab stall for a
+// few seconds while it parses — tolerable, but a hard ceiling keeps a runaway export from locking the tab for minutes.
+const MAX_FILE_BYTES = 64 * 1024 * 1024;
+// A file past this is still read, but it is big enough to stall the tab for a moment, so the user is told to expect a wait.
+const BIG_FILE_BYTES = 12 * 1024 * 1024;
 // The app starts with the latest week of days, the latest day of every outlet, and an index (id, outlet, date) of everything
 // saved. Older days are fetched when a page asks for their dates, so opening the app does not pull every day ever uploaded.
 const WINDOW_DAYS = 7;
@@ -168,10 +171,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         if (want.length > CHUNK && isos.length === want.length) {
           const from = isos.reduce((a, b) => (a < b ? a : b));
           const to = isos.reduce((a, b) => (a > b ? a : b));
-          got.push(...(await readAllPages((a, b) => supabase!.from("datasets").select("id,data").gte("date_iso", from).lte("date_iso", to).order("id").range(a, b))));
+          got.push(...(await readAllPages((a, b) => supabase!.from("datasets_light").select("id,data").gte("date_iso", from).lte("date_iso", to).order("id").range(a, b))));
         } else {
           for (let i = 0; i < want.length; i += CHUNK) {
-            const { data, error } = await supabase.from("datasets").select("id,data").in("id", want.slice(i, i + CHUNK));
+            const { data, error } = await supabase.from("datasets_light").select("id,data").in("id", want.slice(i, i + CHUNK));
             if (error) throw error;
             got.push(...(data || []));
           }
@@ -261,9 +264,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // Saves the days to Supabase. Returns null when it worked, or the error so the caller can tell the person.
   const cloudSave = useCallback(async (s: Store, keys: Set<string>): Promise<unknown> => {
     if (!supabase) return null;
-    // A day is worth saving when it has stock items or platform figures. A day made by a Grab, Shopee, App or FoodPanda upload has
-    // no stock items, and it must still be saved. A day already saved is saved again, so a corrected platform file can clear it.
-    const ks = [...keys].filter((k) => s[k] && (s[k].items?.length || Object.keys(s[k].platforms ?? {}).length || indexRef.current.has(k)));
+    // A day is worth saving when it has stock items, stock movement or platform figures. A Grab, Shopee, App or FoodPanda upload
+    // has no stock items, and a Stock Movement upload has only movement (no count on that day yet), but both must still be saved —
+    // movement is what the food cost is worked out from. A day already saved is saved again, so a corrected file can clear it.
+    const ks = [...keys].filter((k) => s[k] && (s[k].items?.length || (s[k].mv && Object.keys(s[k].mv).length) || Object.keys(s[k].platforms ?? {}).length || indexRef.current.has(k)));
     if (!ks.length) {
       setCloud("synced");
       return null;
@@ -271,7 +275,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     try {
       setCloud("loading");
       for (let i = 0; i < ks.length; i += 20) {
-        const rows = ks.slice(i, i + 20).map((k) => ({ id: k, outlet: s[k].outlet, outlet_key: s[k].ok, date: s[k].date, date_iso: toIsoDate(s[k].date) || null, data: s[k] }));
+        // `counts` (every stock-count document's full item list) is only used at ingest time to derive items/nCounts/openDoc/
+        // closeDoc, which are stored separately and read instead, so it is dropped here to keep the row small. The datasets_light
+        // view strips it from older rows on read; this keeps new rows from carrying it at all.
+        const rows = ks.slice(i, i + 20).map((k) => ({ id: k, outlet: s[k].outlet, outlet_key: s[k].ok, date: s[k].date, date_iso: toIsoDate(s[k].date) || null, data: { ...s[k], counts: {} } }));
         const { error } = await supabase.from("datasets").upsert(rows);
         if (error) throw error;
       }
@@ -333,11 +340,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           const f = files[i];
           setStatus(`Parsing ${i + 1} of ${total}: ${f.name}…`);
           setProgress({ done: i, total, name: f.name, stage: "reading" });
-          toast.loading(`Reading file ${i + 1} of ${total}`, { id: UPLOAD_TOAST, description: f.name });
-          await new Promise((r) => setTimeout(r, 0));
+          const big = f.size > BIG_FILE_BYTES;
+          toast.loading(`Reading file ${i + 1} of ${total}`, { id: UPLOAD_TOAST, description: big ? `${f.name} — ${Math.round(f.size / 1048576)} MB, this may take a moment and the page may pause.` : f.name });
+          // A big file is parsed on the main thread, so give the toast above a beat to paint before the tab stalls on it.
+          await new Promise((r) => setTimeout(r, big ? 60 : 0));
           const mine: string[] = [];
           if (f.size > MAX_FILE_BYTES) {
-            failed.push({ name: f.name, detail: `This file is ${Math.round(f.size / 1048576)} MB, too large to read in the browser. It looks like a whole-network export — please upload one outlet (or a shorter period) at a time.` });
+            failed.push({ name: f.name, detail: `This file is ${Math.round(f.size / 1048576)} MB, over the ${Math.round(MAX_FILE_BYTES / 1048576)} MB limit for reading in the browser. It looks like a whole-network export — please upload one outlet (or a shorter period) at a time.` });
             continue;
           }
           try {

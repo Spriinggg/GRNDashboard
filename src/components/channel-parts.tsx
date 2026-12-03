@@ -68,7 +68,9 @@ export function ChannelDonut({ rows, total, metric, measureLabel, focus, onPick 
   const sliceLabel = (p: unknown) => {
     const { cx, cy, midAngle, outerRadius, index } = p as { cx: number; cy: number; midAngle: number; outerRadius: number; index: number };
     const row = rows[index];
-    if (!row) return null;
+    // Slices that round to 0% are slivers bunched at the same angle, so their logos pile up and smear together. A share that
+    // small is not worth a label, so skip it: the remaining labels stay legible when one channel takes almost all of the ring.
+    if (!row || pct(row.value) === 0) return null;
     const rad = Math.PI / 180;
     const r = outerRadius + 46;
     const x = cx + r * Math.cos(-midAngle * rad);
