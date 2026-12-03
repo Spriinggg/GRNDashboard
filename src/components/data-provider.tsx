@@ -264,10 +264,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // Saves the days to Supabase. Returns null when it worked, or the error so the caller can tell the person.
   const cloudSave = useCallback(async (s: Store, keys: Set<string>): Promise<unknown> => {
     if (!supabase) return null;
-    // A day is worth saving when it has stock items, stock movement or platform figures. A Grab, Shopee, App or FoodPanda upload
-    // has no stock items, and a Stock Movement upload has only movement (no count on that day yet), but both must still be saved —
-    // movement is what the food cost is worked out from. A day already saved is saved again, so a corrected file can clear it.
-    const ks = [...keys].filter((k) => s[k] && (s[k].items?.length || (s[k].mv && Object.keys(s[k].mv).length) || Object.keys(s[k].platforms ?? {}).length || indexRef.current.has(k)));
+    // A day is worth saving when it has POS sales, stock items, stock movement or platform figures. A ZEONIQ/POS upload has only
+    // sales (no count or movement on that day yet), a Grab, Shopee, App or FoodPanda upload has no stock items, and a Stock Movement
+    // upload has only movement — all must still be saved. Without the POS check, a day that carries only ZEONIQ sales for an outlet
+    // not already in the index was dropped, so a month uploaded as POS-only (e.g. January) kept just the few outlets that also had
+    // other data. A day already saved is saved again, so a corrected file can clear it.
+    const ks = [...keys].filter((k) => s[k] && (s[k].sales || s[k].items?.length || (s[k].mv && Object.keys(s[k].mv).length) || Object.keys(s[k].platforms ?? {}).length || indexRef.current.has(k)));
     if (!ks.length) {
       setCloud("synced");
       return null;
