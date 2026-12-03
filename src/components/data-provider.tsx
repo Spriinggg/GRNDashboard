@@ -21,8 +21,11 @@ import type { DialogItem } from "@/lib/notify";
 export type UploadProgress = { done: number; total: number; name: string; stage: "reading" | "saving" };
 const UPLOAD_TOAST = "upload";
 // A file bigger than this is refused before parsing. A single outlet-day export is well under a megabyte; a whole-network,
-// multi-week dump can be tens of MB, which freezes the tab while the browser reads it. Export one outlet at a time instead.
-const MAX_FILE_BYTES = 15 * 1024 * 1024;
+// multi-week dump can be tens of MB. The browser reads it on the main thread, so a very large file makes the tab stall for a
+// few seconds while it parses — tolerable, but a hard ceiling keeps a runaway export from locking the tab for minutes.
+const MAX_FILE_BYTES = 64 * 1024 * 1024;
+// A file past this is still read, but it is big enough to stall the tab for a moment, so the user is told to expect a wait.
+const BIG_FILE_BYTES = 12 * 1024 * 1024;
 // The app starts with the latest week of days, the latest day of every outlet, and an index (id, outlet, date) of everything
 // saved. Older days are fetched when a page asks for their dates, so opening the app does not pull every day ever uploaded.
 const WINDOW_DAYS = 7;
@@ -333,11 +336,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           const f = files[i];
           setStatus(`Parsing ${i + 1} of ${total}: ${f.name}…`);
           setProgress({ done: i, total, name: f.name, stage: "reading" });
-          toast.loading(`Reading file ${i + 1} of ${total}`, { id: UPLOAD_TOAST, description: f.name });
-          await new Promise((r) => setTimeout(r, 0));
+          const big = f.size > BIG_FILE_BYTES;
+          toast.loading(`Reading file ${i + 1} of ${total}`, { id: UPLOAD_TOAST, description: big ? `${f.name} — ${Math.round(f.size / 1048576)} MB, this may take a moment and the page may pause.` : f.name });
+          // A big file is parsed on the main thread, so give the toast above a beat to paint before the tab stalls on it.
+          await new Promise((r) => setTimeout(r, big ? 60 : 0));
           const mine: string[] = [];
           if (f.size > MAX_FILE_BYTES) {
-            failed.push({ name: f.name, detail: `This file is ${Math.round(f.size / 1048576)} MB, too large to read in the browser. It looks like a whole-network export — please upload one outlet (or a shorter period) at a time.` });
+            failed.push({ name: f.name, detail: `This file is ${Math.round(f.size / 1048576)} MB, over the ${Math.round(MAX_FILE_BYTES / 1048576)} MB limit for reading in the browser. It looks like a whole-network export — please upload one outlet (or a shorter period) at a time.` });
             continue;
           }
           try {
