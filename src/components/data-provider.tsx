@@ -171,10 +171,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         if (want.length > CHUNK && isos.length === want.length) {
           const from = isos.reduce((a, b) => (a < b ? a : b));
           const to = isos.reduce((a, b) => (a > b ? a : b));
-          got.push(...(await readAllPages((a, b) => supabase!.from("datasets").select("id,data").gte("date_iso", from).lte("date_iso", to).order("id").range(a, b))));
+          got.push(...(await readAllPages((a, b) => supabase!.from("datasets_light").select("id,data").gte("date_iso", from).lte("date_iso", to).order("id").range(a, b))));
         } else {
           for (let i = 0; i < want.length; i += CHUNK) {
-            const { data, error } = await supabase.from("datasets").select("id,data").in("id", want.slice(i, i + CHUNK));
+            const { data, error } = await supabase.from("datasets_light").select("id,data").in("id", want.slice(i, i + CHUNK));
             if (error) throw error;
             got.push(...(data || []));
           }
@@ -275,7 +275,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     try {
       setCloud("loading");
       for (let i = 0; i < ks.length; i += 20) {
-        const rows = ks.slice(i, i + 20).map((k) => ({ id: k, outlet: s[k].outlet, outlet_key: s[k].ok, date: s[k].date, date_iso: toIsoDate(s[k].date) || null, data: s[k] }));
+        // `counts` (every stock-count document's full item list) is only used at ingest time to derive items/nCounts/openDoc/
+        // closeDoc, which are stored separately and read instead, so it is dropped here to keep the row small. The datasets_light
+        // view strips it from older rows on read; this keeps new rows from carrying it at all.
+        const rows = ks.slice(i, i + 20).map((k) => ({ id: k, outlet: s[k].outlet, outlet_key: s[k].ok, date: s[k].date, date_iso: toIsoDate(s[k].date) || null, data: { ...s[k], counts: {} } }));
         const { error } = await supabase.from("datasets").upsert(rows);
         if (error) throw error;
       }
