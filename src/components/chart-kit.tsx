@@ -31,16 +31,23 @@ export function Swatch({ kind }: { kind: "short" | "left" | "over" | "danger" | 
     />
   );
 }
-export function Legend({ items }: { items: { kind: Parameters<typeof Swatch>[0]["kind"]; label: string }[] }) {
+// An entry is one of the ready-made marks above, or any colour drawn as a box, a dot, a line or a dashed line.
+export type LegendItem = { kind: Parameters<typeof Swatch>[0]["kind"]; label: string } | { color: string; shape?: "box" | "dot" | "line" | "dash"; label: string };
+function Mark({ item }: { item: LegendItem }) {
+  if ("kind" in item) return <Swatch kind={item.kind} />;
+  const shape = item.shape ?? "box";
+  if (shape === "line" || shape === "dash") return <i aria-hidden className="inline-block h-0 w-5 border-t-[3px]" style={{ borderColor: item.color, borderStyle: shape === "dash" ? "dashed" : "solid" }} />;
+  return <i aria-hidden className={cn("inline-block size-3", shape === "dot" ? "rounded-full" : "rounded-[3px]")} style={{ background: item.color }} />;
+}
+export function Legend({ items }: { items: LegendItem[] }) {
   return (
     <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
       {items.map((i) => (
         <li key={i.label} className="inline-flex items-center gap-1.5">
-          <Swatch kind={i.kind} />
+          <Mark item={i} />
           {i.label}
         </li>
       ))}
     </ul>
   );
 }
-

@@ -1,4 +1,4 @@
-import { LoadRing } from "@/components/load-ring";
+import { LoadingCard } from "@/components/loading-card";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { LoadState } from "@/components/data-provider";
@@ -65,13 +65,7 @@ export function PageSkeleton({ load }: { load: LoadState }) {
 
       {/* The page behind is dimmed so the eye goes to the ring in the middle of the screen. */}
       <div role="status" aria-live="polite" aria-busy="true" className="fixed inset-0 z-50 grid place-items-center bg-foreground/45 p-4">
-        <div className="flex w-full max-w-xs flex-col items-center gap-4 rounded-2xl border bg-card px-8 py-7 text-center shadow-lg">
-          <LoadRing value={value} size={104} />
-          <div>
-            <p className="text-base font-semibold">Loading your data</p>
-            <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">{message}</p>
-          </div>
-        </div>
+        <LoadingCard value={value} title="Loading your data" detail={message} />
       </div>
     </>
   );
