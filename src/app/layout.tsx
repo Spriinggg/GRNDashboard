@@ -7,6 +7,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { DataGate } from "@/components/data-gate";
 import { DataProvider } from "@/components/data-provider";
 import { ItemSheet } from "@/components/item-sheet";
+import { NavigationLoader } from "@/components/navigation-loader";
 import { UploadOverlay } from "@/components/upload-overlay";
 import { TimeRangeProvider } from "@/components/time-range-provider";
 import { SiteFooter } from "@/components/site-footer";
@@ -43,6 +44,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             </SidebarProvider>
             <ItemSheet />
             <UploadOverlay />
+            <NavigationLoader />
             </TimeRangeProvider>
           </DataProvider>
           </AuthProvider>

@@ -1,30 +1,40 @@
 "use client";
 
-import { Search, X } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/data-provider";
+import { DateRangeFilter, type DatePreset } from "@/components/date-range-filter";
 import { FilterSelect } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
+import { OutletCharts } from "@/components/outlet-charts";
 import { OutletMap } from "@/components/outlet-map";
 import { OutletSheet, OutletState } from "@/components/outlet-sheet";
 import type { MapPin } from "@/lib/outlet-pins";
 import { PageHeader } from "@/components/page-header";
+import { FilterBar, FilterSearch } from "@/components/sales-ui";
 import { SortHead, TablePagination } from "@/components/table-parts";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useTableView } from "@/hooks/use-table-view";
-import { RM, fmtD, signTone } from "@/lib/calc";
+import { RM, fmtD, signTone, toIsoDate } from "@/lib/calc";
 import { REGION_LABEL } from "@/lib/outlet-locations";
+import { outletPerf } from "@/lib/outlet-perf";
 import { outletRows, type OutletRow, type OutletStatus } from "@/lib/outlets";
+import { datePresets, dowText, fromIso, spanText, type DateSpan, type Dow } from "@/lib/date-span";
+import { addDaysIso, todayIso } from "@/lib/today";
 import { cn } from "@/lib/utils";
 
 const ST_LABEL: Record<string, string> = { all: "All", crit: "Critical", warn: "Short", good: "On target", none: "No data yet" };
 const ST_RANK: Record<OutletStatus, number> = { crit: 0, warn: 1, good: 2, none: 3 };
 
 export default function Outlets() {
-  const { store, daysByOutlet } = useData();
+  const { store, daysByOutlet, bounds, ensureRange } = useData();
+  // Until a date is chosen, the 30 days that end on the newest saved day.
+  const [span, setSpan] = useState<DateSpan | null>(null);
+  const latest = bounds?.max ?? todayIso();
+  const sp: DateSpan = span ?? { from: addDaysIso(latest, -29), to: latest };
+  const [dow, setDow] = useState<Dow>("all");
   const [query, setQuery] = useState("");
   const [st, setSt] = useState("all");
   const [region, setRegion] = useState("all");
@@ -33,7 +43,26 @@ export default function Outlets() {
   // The outlet whose card is open. A pin or a row opens it, and Escape closes it.
   const [cardName, setCardName] = useState<string | null>(null);
 
-  const all = useMemo(() => outletRows(store, daysByOutlet), [store, daysByOutlet]);
+  // Days older than the first week load when their dates are asked for.
+  useEffect(() => {
+    void ensureRange(sp);
+  }, [ensureRange, sp.from, sp.to]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const all = useMemo(() => outletRows(store, daysByOutlet, sp, dow), [store, daysByOutlet, sp.from, sp.to, dow]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The newest day with a stock count in the whole store, offered as a quick button.
+  const newest = useMemo(() => {
+    let m = "";
+    for (const k in store) {
+      const d = store[k];
+      if (!d.items?.length) continue;
+      const iso = toIsoDate(d.date);
+      if (iso > m) m = iso;
+    }
+    return m;
+  }, [store]);
+  const presets: DatePreset[] = [...datePresets(), { key: "d30", label: "Last 30 days", span: { from: addDaysIso(latest, -29), to: latest } }, ...(newest ? [{ key: "latest", label: "Latest counted day", span: { from: newest, to: newest } }] : [])];
+  const dates = bounds ? { min: fromIso(bounds.min), max: fromIso(todayIso()) } : { min: new Date(2026, 0, 1), max: fromIso(todayIso()) };
+  const periodText = spanText(sp);
   // An outlet with no data, or with no pin found yet, is not drawn on the map. It still shows in the table.
   const pins: MapPin[] = all.flatMap((r) =>
     r.on && r.lat !== null && r.lng !== null
@@ -64,16 +93,34 @@ export default function Outlets() {
   // The original order is A to Z.
   const ordered = useMemo(() => filtered.slice().sort((a, b) => a.name.localeCompare(b.name)), [filtered]);
   const view = useTableView(ordered, {
-    resetKey: `${st}|${region}|${picked}|${q}`,
+    resetKey: `${st}|${region}|${picked}|${q}|${sp.from}|${sp.to}|${dow}`,
     sorts: { name: (r) => r.name, region: (r) => r.region, days: (r) => r.days, last: (r) => (r.last ? r.last.split("/").reverse().join("") : ""), flagged: (r) => r.flagged, variance: (r) => (r.on ? r.total : 1e9), status: (r) => ST_RANK[r.status] },
   });
-  const narrowed = st !== "all" || region !== "all" || picked !== "all" || q !== "";
+  const narrowed = st !== "all" || region !== "all" || picked !== "all" || q !== "" || span !== null || dow !== "all";
   const clearAll = () => {
     setSt("all");
     setRegion("all");
     setPicked("all");
     setQuery("");
+    setSpan(null);
+    setDow("all");
   };
+  // The graphs add up the outlets that are showing, over the dates chosen. A picked outlet narrows them to that one.
+  const shown = filtered.filter((r) => r.on);
+  const shownKey = shown.map((r) => r.ok).join("|");
+  const perf = useMemo(() => outletPerf(store, shown.map((r) => r.ok), sp, dow), [store, shownKey, sp.from, sp.to, dow]); // eslint-disable-line react-hooks/exhaustive-deps
+  const byOutlet = useMemo(
+    () =>
+      shown
+        .map((r) => {
+          const o = outletPerf(store, r.ok, sp, dow);
+          return { name: r.name, short: Math.round(o.short), crit: o.critItems > 0 };
+        })
+        .filter((r) => r.short > 0)
+        .sort((x, y) => y.short - x.short)
+        .slice(0, 12),
+    [store, shownKey, sp.from, sp.to, dow], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const open = (r: OutletRow) => setCardName(r.name);
   const showView = (s: string) => {
     setSt((cur) => (cur === s ? "all" : s));
@@ -82,7 +129,7 @@ export default function Outlets() {
 
   return (
     <>
-      <PageHeader title="Outlets" subtitle={`${all.length} HQ outlets ·${withData.length} with data`} />
+      <PageHeader title="Outlets" subtitle={`${all.length} HQ outlets ·${withData.length} with data${newest ? ` · latest count ${fmtD(newest.split("-").reverse().join("/"))}` : ""}`} />
 
       <section aria-label="Summary" className="flex flex-col gap-2">
         <div className="grid gap-4 md:grid-cols-12">
@@ -91,9 +138,9 @@ export default function Outlets() {
               vertical
               label="Outlets that need attention"
               kpis={[
-                { key: "crit", label: "outlets with a critical item", count: critN, note: "Latest loaded day has an item short by RM 50 or more.", tone: "danger", on: st === "crit", onPick: () => showView("crit") },
-                { key: "data", label: "outlets with data", count: withData.length, note: "At least one day loaded.", on: st === "good", onPick: () => showView("good") },
-                { key: "none", label: "outlets with no data yet", count: all.length - withData.length, note: "Nothing uploaded for these outlets.", on: st === "none", onPick: () => showView("none") },
+                { key: "crit", label: "outlets with a critical item", count: critN, note: "Latest counted day has an item short by RM 50 or more.", tone: "danger", on: st === "crit", onPick: () => showView("crit") },
+                { key: "data", label: "outlets with data", count: withData.length, note: "At least one counted day in these dates.", on: st === "good", onPick: () => showView("good") },
+                { key: "none", label: "outlets with no data yet", count: all.length - withData.length, note: "No stock count in these dates.", on: st === "none", onPick: () => showView("none") },
               ]}
             />
           </div>
@@ -116,35 +163,33 @@ export default function Outlets() {
             />
           </div>
         </div>
-        <p className="text-xs text-muted-foreground">Click a figure or an outlet on the map to filter the list. Figures use the latest loaded day of each outlet.</p>
+        <p className="text-xs text-muted-foreground">Click a figure or an outlet on the map to filter the list. Figures use the latest counted day of each outlet inside the dates chosen ({periodText}).</p>
       </section>
 
-      <Card className="gap-0 p-0 shadow-sm">
-        <div className="flex flex-wrap items-center gap-2 p-4">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input aria-label="Search outlets" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search outlets" className="h-9 w-full pl-8 md:w-64" />
-          </div>
-          <FilterSelect
-            boxed
-            label="Status"
-            value={st}
-            onChange={setSt}
-            options={(["all", "crit", "warn", "good", "none"] as const).map((k) => ({ value: k, label: ST_LABEL[k], meta: String(k === "all" ? all.length : all.filter((r) => r.status === k).length) }))}
-          />
-          <FilterSelect boxed label="Area" value={region} onChange={setRegion} options={[{ value: "all", label: "All areas" }, ...(Object.keys(REGION_LABEL) as (keyof typeof REGION_LABEL)[]).map((k) => ({ value: k as string, label: REGION_LABEL[k] }))]} />
-        </div>
-        {narrowed && (st !== "all" || region !== "all" || picked !== "all") ? (
-          <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
-            {st !== "all" ? <Chip label={`Status: ${ST_LABEL[st]}`} onClear={() => setSt("all")} /> : null}
-            {region !== "all" ? <Chip label={`Area: ${REGION_LABEL[region as keyof typeof REGION_LABEL]}`} onClear={() => setRegion("all")} /> : null}
-            {picked !== "all" ? <Chip label={`Outlet: ${picked}`} onClear={() => setPicked("all")} /> : null}
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearAll}>
-              Clear all
-            </Button>
-          </div>
-        ) : null}
-      </Card>
+      <FilterBar
+        active={[
+          ...(span !== null ? [{ key: "span", label: `Days: ${spanText(sp)}`, onClear: () => setSpan(null) }] : []),
+          ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
+          ...(st !== "all" ? [{ key: "st", label: `Status: ${ST_LABEL[st]}`, onClear: () => setSt("all") }] : []),
+          ...(region !== "all" ? [{ key: "region", label: `Area: ${REGION_LABEL[region as keyof typeof REGION_LABEL]}`, onClear: () => setRegion("all") }] : []),
+          ...(picked !== "all" ? [{ key: "picked", label: `Outlet: ${picked}`, onClear: () => setPicked("all") }] : []),
+          ...(q ? [{ key: "q", label: `Search: “${query.trim()}”`, onClear: () => setQuery("") }] : []),
+        ]}
+        onClearAll={clearAll}
+      >
+        <FilterSearch value={query} onChange={setQuery} placeholder="Search outlets" />
+        <DateRangeFilter label="Days" value={sp} onChange={setSpan} min={dates.min} max={dates.max} dow={dow} onDowChange={setDow} presets={presets} />
+        <FilterSelect
+          boxed
+          label="Status"
+          value={st}
+          onChange={setSt}
+          options={(["all", "crit", "warn", "good", "none"] as const).map((k) => ({ value: k, label: ST_LABEL[k], meta: String(k === "all" ? all.length : all.filter((r) => r.status === k).length) }))}
+        />
+        <FilterSelect boxed label="Area" value={region} onChange={setRegion} options={[{ value: "all", label: "All areas" }, ...(Object.keys(REGION_LABEL) as (keyof typeof REGION_LABEL)[]).map((k) => ({ value: k as string, label: REGION_LABEL[k] }))]} />
+      </FilterBar>
+
+      <OutletCharts perf={perf} outlets={picked === "all" ? byOutlet : undefined} onPickOutlet={(name) => setPicked((cur) => (cur === name ? "all" : name))} />
 
       <Card className="gap-0 p-0 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
@@ -172,6 +217,7 @@ export default function Outlets() {
                 <SortHead label="Items flagged" sortKey="flagged" sort={view.sort} onSort={view.toggleSort} className="text-center" />
                 <SortHead label="Variance" sortKey="variance" sort={view.sort} onSort={view.toggleSort} className="text-center" />
                 <SortHead label="Status" sortKey="status" sort={view.sort} onSort={view.toggleSort} className="text-center" />
+                <TableHead className="text-center">Graphs</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -199,6 +245,15 @@ export default function Outlets() {
                   <TableCell className="text-center">
                     <OutletState s={r.status} />
                   </TableCell>
+                  <TableCell className="text-center">
+                    {r.on ? (
+                      <Link href={`/outlets/performance?o=${encodeURIComponent(r.ok)}`} onClick={(e) => e.stopPropagation()} className="text-sm font-medium text-primary hover:underline">
+                        View graphs
+                      </Link>
+                    ) : (
+                      <span className="text-muted-foreground">None</span>
+                    )}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -216,19 +271,5 @@ export default function Outlets() {
       </Card>
       <OutletSheet row={all.find((r) => r.name === cardName) ?? null} onClose={() => setCardName(null)} />
     </>
-  );
-}
-
-function Chip({ label, onClear }: { label: string; onClear: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClear}
-      aria-label={`Remove filter: ${label}`}
-      className="inline-flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-xs font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      {label}
-      <X aria-hidden className="size-3" />
-    </button>
   );
 }

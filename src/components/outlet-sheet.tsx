@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 import { useData } from "@/components/data-provider";
 import { ItemStatus } from "@/components/item-status";
+import { startNavigation } from "@/components/navigation-loader";
 import { StatusIndicator } from "@/components/status-indicator";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -98,6 +99,7 @@ function Card({ row, onClose }: { row: OutletRow; onClose: () => void }) {
   const openDashboard = () => {
     setOutlet(row.ok);
     onClose();
+    startNavigation("/");
     router.push("/");
   };
 
@@ -217,9 +219,14 @@ function Card({ row, onClose }: { row: OutletRow; onClose: () => void }) {
           </ul>
         </section>
 
-        <Button onClick={openDashboard} disabled={!row.on} className="self-start">
-          Open the dashboard <ArrowRight aria-hidden />
-        </Button>
+        <div className="flex flex-wrap gap-2 self-start">
+          <Button onClick={() => { const to = `/outlets/performance?o=${encodeURIComponent(row.ok)}`; onClose(); startNavigation(to); router.push(to); }} disabled={!row.on}>
+            Performance graphs <ArrowRight aria-hidden />
+          </Button>
+          <Button variant="outline" onClick={openDashboard} disabled={!row.on}>
+            Open the dashboard
+          </Button>
+        </div>
         {!row.on ? <p className="-mt-3 text-xs text-muted-foreground">The dashboard opens once this outlet has data.</p> : null}
       </div>
     </>
