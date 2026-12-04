@@ -1,4 +1,5 @@
 // GENERATED from Outlet Mapping.xlsx (46 outlets). Do not edit by hand: change the sheet and generate again.
+// The FoodPanda rows were added by hand from supabase/outlets_seed.sql (Outlet Mapping.xlsx has no FoodPanda column); keep them when generating again.
 // Used until the app reads outlets and aliases from the Supabase tables (public.outlets, public.outlet_aliases).
 import type { AliasRow, ExcludedRow } from "./outlet-directory";
 
@@ -140,6 +141,53 @@ export const OUTLET_ALIASES: AliasRow[] = [
   { grn: "EG Mall Inanam Sabah", source: "app", alias: "US Pizza - Inanam" },
   { grn: "Simee Ipoh", source: "shopee", alias: "[D]US Pizza - SIMEE" }, // confirmed by Finance, not yet in the sheet
   { grn: "Batu Pahat", source: "shopee", alias: "[D]US Pizza - Batu Pahat" }, // confirmed by Finance, not yet in the sheet
+  // FoodPanda column: the store names as the FoodPanda exports write them, taken from supabase/outlets_seed.sql (the same 46 outlets, Sabah included).
+  { grn: "Ampang", source: "foodpanda", alias: "US Pizza (Jalan Ampang)" },
+  { grn: "Anggun City", source: "foodpanda", alias: "US Pizza (Rawang)" },
+  { grn: "Ayer Keroh", source: "foodpanda", alias: "US PIZZA (Ayer Keroh)" },
+  { grn: "Banting", source: "foodpanda", alias: "US Pizza (Banting)" },
+  { grn: "Batu Pahat", source: "foodpanda", alias: "US PIZZA BATU PAHAT" },
+  { grn: "Batu Pahat Mall", source: "foodpanda", alias: "US Pizza (Batu Pahat Mall)" },
+  { grn: "Bukit Mertajam", source: "foodpanda", alias: "US Pizza (Bukit Mertajam)" },
+  { grn: "Citta Mall", source: "foodpanda", alias: "US Pizza (Citta Mall)" },
+  { grn: "Dang Wangi", source: "foodpanda", alias: "US PIZZA DANG WANGI" },
+  { grn: "Dpulze Shopping Centre", source: "foodpanda", alias: "US Pizza (Dpulze Cyberjaya Mall)" },
+  { grn: "Gamuda Cove", source: "foodpanda", alias: "US Pizza (Gamuda Cove)" },
+  { grn: "Greenlane", source: "foodpanda", alias: "US Pizza (Greenlane)" },
+  { grn: "Hextar Empire City", source: "foodpanda", alias: "US Pizza (Empire City)" },
+  { grn: "Kamunting Taiping", source: "foodpanda", alias: "US Pizza (Kamunting Taiping)" },
+  { grn: "Kelana Jaya", source: "foodpanda", alias: "US Pizza Kelana Jaya" },
+  { grn: "Kiara Bay", source: "foodpanda", alias: "US Pizza (Kiara Bay)" },
+  { grn: "Kota Damansara", source: "foodpanda", alias: "US Pizza (Kota Damansara)" },
+  { grn: "Kota Laksamana", source: "foodpanda", alias: "US PIZZA KOTA LAKSAMANA" },
+  { grn: "Kota Warisan", source: "foodpanda", alias: "US PIZZA (Sepang)" },
+  { grn: "Lotus Seberang Jaya", source: "foodpanda", alias: "US Pizza (Lotus Seberang Jaya)" },
+  { grn: "Lucernce Square", source: "foodpanda", alias: "US Pizza (Lucerne Square)" },
+  { grn: "Mount Austin", source: "foodpanda", alias: "US Pizza (Mount Austin JB)" },
+  { grn: "Mydin Subang Jaya", source: "foodpanda", alias: "US Pizza (Mydin USJ)" },
+  { grn: "Pandan Indah", source: "foodpanda", alias: "US Pizza (Pandan Indah)" },
+  { grn: "Puchong Jaya", source: "foodpanda", alias: "US Pizza (Puchong Jaya)" },
+  { grn: "Raja Uda", source: "foodpanda", alias: "US Pizza (Raja Uda)" },
+  { grn: "SB Mall", source: "foodpanda", alias: "US Pizza (SB Mall)" },
+  { grn: "Senawang", source: "foodpanda", alias: "US PIZZA (Senawang)" },
+  { grn: "Seremban", source: "foodpanda", alias: "US Pizza Seremban 2" },
+  { grn: "Seri Kembangan", source: "foodpanda", alias: "US PIZZA SRI KEMBANGAN" },
+  { grn: "Simee Ipoh", source: "foodpanda", alias: "US Pizza Ipoh" },
+  { grn: "Simpang Ampat", source: "foodpanda", alias: "US PIZZA SIMPANG AMPAT" },
+  { grn: "Skudai", source: "foodpanda", alias: "US Pizza Skudai" },
+  { grn: "Sri Petaling", source: "foodpanda", alias: "US Pizza (Sri Petaling)" },
+  { grn: "SS15", source: "foodpanda", alias: "US Pizza (SS15)" },
+  { grn: "SS2", source: "foodpanda", alias: "US Pizza (SS2)" },
+  { grn: "ST Rosyam Mall Klang", source: "foodpanda", alias: "US Pizza (ST Rosyam)" },
+  { grn: "Summerton", source: "foodpanda", alias: "US PIZZA (Bayan Lepas)" },
+  { grn: "Sungai Petani", source: "foodpanda", alias: "US Pizza (Sungai Petani)" },
+  { grn: "Taman Connaught", source: "foodpanda", alias: "US Pizza (Taman Connaught)" },
+  { grn: "Taman Universiti", source: "foodpanda", alias: "US PIZZA TAMAN UNIVERSITI" },
+  { grn: "Tanjung Tokong", source: "foodpanda", alias: "US PIZZA LANDMARK" },
+  { grn: "USJ Taipan", source: "foodpanda", alias: "US Pizza USJ Taipan" },
+  { grn: "Vivacity Kuching", source: "foodpanda", alias: "US Pizza (Vivacity)" },
+  { grn: "Bundusan Sabah", source: "foodpanda", alias: "US Pizza Bundusan" },
+  { grn: "EG Mall Inanam Sabah", source: "foodpanda", alias: "US Pizza (EG Mall Inanam)" },
 ];
 
 export const OUTLET_EXCLUDED: ExcludedRow[] = [
