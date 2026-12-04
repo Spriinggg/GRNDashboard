@@ -4,8 +4,11 @@ import "./globals.css";
 import "./outlet-map.css";
 import { AuthProvider } from "@/components/auth-provider";
 import { AppSidebar } from "@/components/app-sidebar";
+import { DataGate } from "@/components/data-gate";
 import { DataProvider } from "@/components/data-provider";
 import { ItemSheet } from "@/components/item-sheet";
+import { UploadOverlay } from "@/components/upload-overlay";
+import { TimeRangeProvider } from "@/components/time-range-provider";
 import { SiteFooter } from "@/components/site-footer";
 import { SystemNotices } from "@/components/system-notices";
 import { Toaster } from "@/components/ui/sonner";
@@ -27,15 +30,20 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-full">
           <AuthProvider>
           <DataProvider>
+            <TimeRangeProvider>
             <SidebarProvider>
               <AppSidebar />
               <SidebarInset className="min-w-0 bg-gradient-to-b from-primary/[0.07] to-background to-[420px]">
                 <TopBar />
-                <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-5 px-4 py-5 md:px-6">{children}</main>
+                <main className="mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-5 px-4 py-5 md:px-6">
+                  <DataGate>{children}</DataGate>
+                </main>
                 <SiteFooter />
               </SidebarInset>
             </SidebarProvider>
             <ItemSheet />
+            <UploadOverlay />
+            </TimeRangeProvider>
           </DataProvider>
           </AuthProvider>
           <Toaster />

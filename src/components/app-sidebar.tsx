@@ -65,6 +65,7 @@ export function AppSidebar() {
           children: [
             { label: "All outlets", href: "/variance" },
             { label: "One outlet and day", href: "/variance/day", badge: flagged || undefined },
+            { label: "Anomalies", href: "/variance/anomalies" },
           ],
         },
         { label: "Count & GRN", icon: ClipboardCheck, href: "/discipline" },

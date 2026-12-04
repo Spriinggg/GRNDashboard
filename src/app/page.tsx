@@ -22,18 +22,22 @@ import { MTD_SPAN, SAMPLE_MAX, SAMPLE_MIN, buildOverview, outletMetrics, previou
 import { dowText, isOpen, spanText, toIso } from "@/lib/date-span";
 import type { DateSpan, Dow } from "@/lib/date-span";
 import { TARGET as LABOUR_TARGET } from "@/lib/labour-mock";
-import { OUTLETS, REGION_LABEL } from "@/lib/overview-mock";
+import { LATEST_ISO, MONTHS, OUTLETS, REGION_LABEL, TODAY_SPAN } from "@/lib/overview-mock";
+import { previousMonthIso } from "@/lib/today";
 import { outletLocations } from "@/lib/outlet-locations";
 import type { Region } from "@/lib/outlet-locations";
 import type { MapPin } from "@/lib/outlet-pins";
 import { outletRows } from "@/lib/outlets";
 import { TARGET as TREAMS_TARGET } from "@/lib/treeams-mock";
 
-const MTD = MTD_SPAN;
+// The dashboard opens on today. "Clear" and the reset go back to it.
+const DEFAULT_SPAN: DateSpan = TODAY_SPAN;
+const PREV_MONTH = previousMonthIso(LATEST_ISO);
 const PRESETS: Preset[] = [
+  { key: "today", label: "Today", span: DEFAULT_SPAN },
   { key: "d7", label: "Last 7 days", span: { from: toIso(new Date(2026, SAMPLE_MAX.getMonth(), SAMPLE_MAX.getDate() - 6)), to: toIso(SAMPLE_MAX) } },
-  { key: "mtd", label: "Month to date", span: MTD },
-  { key: "oct", label: "October", span: { from: "2026-10-01", to: "2026-10-31" } },
+  { key: "mtd", label: "Month to date", span: MTD_SPAN },
+  ...(PREV_MONTH.from >= "2026-01-01" ? [{ key: "pm", label: MONTHS[+PREV_MONTH.from.slice(5, 7) - 1], span: PREV_MONTH }] : []),
 ];
 const rmShort = (v: number) => RM(Math.round(v));
 const pts = (v: number) => `${Math.abs(v).toFixed(1)} points`;
@@ -62,7 +66,7 @@ function Dashboard() {
   const { store, grnDocs, daysByOutlet, checklist, ensureRange } = useData();
   const router = useRouter();
   const go = (href: string) => () => router.push(href);
-  const [span, setSpan] = useState<DateSpan>(MTD);
+  const [span, setSpan] = useState<DateSpan>(DEFAULT_SPAN);
   const [dow, setDow] = useState<Dow>("all");
   const [region, setRegion] = useState<"all" | Region>("all");
   const [q, setQ] = useState("");
@@ -136,7 +140,7 @@ function Dashboard() {
   const treamsChange = ptsChange(ov.treeams.ptsVsBefore, "");
 
   const clearAll = () => {
-    setSpan(MTD);
+    setSpan(DEFAULT_SPAN);
     setDow("all");
     setRegion("all");
     setQ("");
@@ -155,14 +159,14 @@ function Dashboard() {
           ...(picked ? [{ key: "picked", label: `Outlet: ${picked}`, onClear: clearPick }] : []),
           ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
           ...(q ? [{ key: "q", label: `Search: “${q}”`, onClear: () => setQ("") }] : []),
-          ...(span.from !== MTD.from || span.to !== MTD.to ? [{ key: "dates", label: `Dates: ${spanText(span)}`, onClear: () => setSpan(MTD) }] : []),
+          ...(span.from !== DEFAULT_SPAN.from || span.to !== DEFAULT_SPAN.to ? [{ key: "dates", label: `Dates: ${spanText(span)}`, onClear: () => setSpan(DEFAULT_SPAN) }] : []),
           ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
         ]}
         onClearAll={clearAll}
         summary={`${picked || `${pool.length} ${pool.length === 1 ? "outlet" : "outlets"}`} · ${spanText(span)} (${dayNote}) · ${vs}`}
         extra={
           <>
-            <DateRangeFilter label="Dates" value={span} onChange={(v) => setSpan(isOpen(v) ? MTD : v)} min={SAMPLE_MIN} max={SAMPLE_MAX} dow={dow} onDowChange={setDow} />
+            <DateRangeFilter label="Dates" value={span} onChange={(v) => setSpan(isOpen(v) ? DEFAULT_SPAN : v)} min={SAMPLE_MIN} max={SAMPLE_MAX} dow={dow} onDowChange={setDow} />
             <PresetGroup presets={PRESETS} value={span} onPick={setSpan} />
             {!label ? <span className="text-xs text-muted-foreground">Custom dates, {spanDays(span)} days</span> : null}
           </>
@@ -285,12 +289,12 @@ function Dashboard() {
               title="Count & GRN"
               href="/discipline"
               value={days.length ? `${complete} of ${days.length}` : "–"}
-              label="days with every check"
+              label="outlet days with every check"
               note="Stock count, GRN and POS deductions, from the files uploaded"
-              empty={days.length ? undefined : "No uploaded days fall in these dates for these outlets."}
+              empty={days.length ? undefined : "No uploaded outlet days fall in these dates for these outlets."}
               visual={
                 <HBars
-                  label={`Checks over ${days.length} loaded days: stock count ${nCount}, GRN ${nGrn}, POS deductions ${nDed}.`}
+                  label={`Checks over ${days.length} loaded outlet days: stock count ${nCount}, GRN ${nGrn}, POS deductions ${nDed}.`}
                   domain={100}
                   hint="Click to open Count & GRN"
                   onOpen={go("/discipline")}
@@ -360,7 +364,7 @@ function Dashboard() {
               title="Upload data"
               href="/upload"
               value={String(days.length)}
-              label={days.length === 1 ? "day loaded in these dates" : "days loaded in these dates"}
+              label={days.length === 1 ? "outlet day loaded in these dates" : "outlet days loaded in these dates"}
               note={last?.upAt ? `Last upload ${when(last.upAt)}${last.upBy ? ` by ${last.upBy}` : ""}` : "Nothing uploaded in these dates yet"}
               rows={[
                 { key: "o", label: "Outlets with files", figure: `${okSet.size} of ${outlets.length}`, share: outlets.length ? (okSet.size / outlets.length) * 100 : 0, tone: "muted" },

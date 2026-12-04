@@ -1,4 +1,5 @@
 import type { Day, GrnCheck, Money, Store, StatusCode, Item } from './types';
+import { keyOfName } from './outlet-aliases';
 
 export const num = (v: unknown): number => {
   if (v == null) return 0;
@@ -7,7 +8,8 @@ export const num = (v: unknown): number => {
   return isNaN(n) ? 0 : n;
 };
 export const S = (v: unknown): string => (v == null ? '' : String(v).trim());
-export const norm = (s: unknown) => S(s).toUpperCase().replace(/\[RM\]|US PIZZA|\(RM\)/g, '').replace(/[^A-Z0-9]/g, '');
+// Another spelling of an HQ outlet (see outlet-aliases) gives the HQ outlet's key, so its days join.
+export const norm = (s: unknown) => keyOfName(S(s));
 export const clean = (s: unknown) =>
   S(s).replace(/\[RM\]/gi, '').replace(/US PIZZA/gi, '').trim().replace(/\w\S*/g, (t) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase());
 export const titl = (s: unknown) => S(s).split('(')[0].trim().replace(/\w\S*/g, (t) => t.charAt(0).toUpperCase() + t.slice(1).toLowerCase());

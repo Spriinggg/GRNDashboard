@@ -19,7 +19,8 @@ import { useTableView } from "@/hooks/use-table-view";
 import { CTYPES, CTYPE_LABEL, TARGET } from "@/lib/treeams-mock";
 import type { CType } from "@/lib/treeams-mock";
 import { aggregate, byDay, byWeekday, datesOf, gridOf, heatByOutlet, heatByType, pctOf, periodsOf } from "@/lib/treeams-real";
-import { fromIso, isOpen, spanText } from "@/lib/date-span";
+import { fromIso, isOpen, spanText, todaySpan } from "@/lib/date-span";
+import { todayIso } from "@/lib/today";
 import type { DateSpan } from "@/lib/date-span";
 import { cn } from "@/lib/utils";
 
@@ -61,7 +62,7 @@ export default function Treeams() {
 
 function TreeamsView({ checklist, dates }: { checklist: ReturnType<typeof useData>["checklist"]; dates: string[] }) {
   const [periodKey, setPeriodKey] = useState("all");
-  const [custom, setCustom] = useState<DateSpan | null>(null); // dates picked on the calendar, instead of a ready-made period
+  const [custom, setCustom] = useState<DateSpan | null>(todaySpan); // opens on today; dates picked on the calendar, instead of a ready-made period
   const [ctype, setCtype] = useState<"all" | CType>("all");
   const [q, setQ] = useState("");
   // Selecting an outlet makes the whole page about it.
@@ -73,10 +74,13 @@ function TreeamsView({ checklist, dates }: { checklist: ReturnType<typeof useDat
   const periods = useMemo(() => periodsOf(dates), [dates]);
   const last = dates[dates.length - 1];
   const cut = (to: string) => (to > last ? last : to); // a month ends on its 31st in the list, so cut it to the last day with data
-  const presets = useMemo(() => periods.map((p) => ({ key: p.key, label: p.label, span: { from: p.from, to: cut(p.to) } })), [periods]); // eslint-disable-line react-hooks/exhaustive-deps
+  const presets = useMemo(() => {
+    const list = periods.map((p) => ({ key: p.key, label: p.label, span: { from: p.from, to: cut(p.to) } }));
+    return [list[0], { key: "today", label: "Today", span: todaySpan() }, ...list.slice(1)];
+  }, [periods]); // eslint-disable-line react-hooks/exhaustive-deps
   const pd = useMemo(() => (custom ? { key: "custom", label: spanText(custom), from: custom.from, to: custom.to } : (periods.find((p) => p.key === periodKey) ?? periods[0])), [custom, periods, periodKey]);
   const pickDates = (s: DateSpan) => {
-    const hit = isOpen(s) ? presets[0] : presets.find((p) => p.span.from === s.from && p.span.to === s.to);
+    const hit = isOpen(s) ? presets[0] : presets.find((p) => p.key !== "today" && p.span.from === s.from && p.span.to === s.to); // "today" is not a period of the list, so it stays a custom pick
     setCustom(hit ? null : s);
     if (hit) setPeriodKey(hit.key);
   };
@@ -217,7 +221,7 @@ function TreeamsView({ checklist, dates }: { checklist: ReturnType<typeof useDat
         summary={`${sel !== null ? nameOf(sel) : `${rows.length} outlets`} · ${pd.label} · ${ctype === "all" ? "all checklists" : CTYPE_LABEL[ctype].toLowerCase()}`}
       >
         <FilterSearch value={q} onChange={setQ} placeholder="Search outlets" />
-        <DateRangeFilter label="Dates" value={{ from: pd.from, to: cut(pd.to) }} onChange={pickDates} min={fromIso(dates[0])} max={fromIso(last)} presets={presets} />
+        <DateRangeFilter label="Dates" value={{ from: pd.from, to: cut(pd.to) }} onChange={pickDates} min={fromIso(dates[0])} max={fromIso(todayIso())} presets={presets} />
         <FilterSelect boxed label="Checklist" value={ctype} onChange={(v) => setCtype(v as "all" | CType)} options={TYPE_OPTIONS} />
       </FilterBar>
 

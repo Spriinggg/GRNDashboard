@@ -1,5 +1,6 @@
 // A range of dates written as "YYYY-MM-DD". An empty string means "no limit" on that side, so a range can be
 // open at one end ("up to 25 Nov 2026"). Used by the date filters.
+import { addDaysIso, firstOfMonthIso, todayIso } from "@/lib/today";
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // "2026-11-24" to "24 Nov 2026"
 export const formatDate = (iso: string) => {
@@ -40,3 +41,19 @@ export const inDow = (iso: string, dow: Dow) => dow === "all" || (dow === "weeke
 // Range and day-of-week together: the one predicate a page filters its days with.
 export const inFilter = (iso: string, s: DateSpan, dow: Dow = "all") => inSpan(iso, s) && inDow(iso, dow);
 export const dowText = (dow: Dow) => (dow === "weekday" ? "Weekdays" : dow === "weekend" ? "Weekends" : "All days");
+
+// The dates a page with real files opens on: today only. "Clear" on these pages shows every day.
+export const todaySpan = (): DateSpan => {
+  const t = todayIso();
+  return { from: t, to: t };
+};
+// The quick buttons of a date filter on those pages, counted back from today.
+export const datePresets = (): { key: string; label: string; span: DateSpan }[] => {
+  const t = todayIso();
+  return [
+    { key: "all", label: "All", span: NO_SPAN },
+    { key: "today", label: "Today", span: { from: t, to: t } },
+    { key: "d7", label: "Last 7 days", span: { from: addDaysIso(t, -6), to: t } },
+    { key: "mtd", label: "This month", span: { from: firstOfMonthIso(t), to: t } },
+  ];
+};

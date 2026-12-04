@@ -8,18 +8,24 @@ import { useAuth } from "@/components/auth-provider";
 import { supabase } from "@/lib/supabase";
 import { datesFor, firstKeyWithItems, toIsoDate } from "@/lib/calc";
 import { NO_SPAN, type DateSpan } from "@/lib/date-span";
-import { detect, ensure, ingestCount, ingestMovement, ingestSales, rowsOf } from "@/lib/parse";
+import { detect, ensure, ingestCount, ingestMovement, ingestSales, rowsOf, takeSkipped } from "@/lib/parse";
+import { anomaliesOf } from "@/lib/anomaly-lines";
+import { HQ, HQ_KEYS } from "@/lib/hq-outlets";
+import { withRetry } from "@/lib/retry";
 import { ingestAppOrders, ingestChecklist, ingestGrn, parseGrnPdf } from "@/lib/parse-extra";
 import { detectPlatform, parsePlatformSheets, readSheets } from "@/lib/platform-import";
 import { ingestPlatform } from "@/lib/platform-ingest";
 import { setRealSales } from "@/lib/real-sales";
 import { SAMPLE_ITEMS, SAMPLE_MV } from "@/lib/sample";
-import { describeError, errorDialog, reportError } from "@/lib/notify";
+import { describeError, reportError, saveFailedDialog, uploadResultDialog } from "@/lib/notify";
 import type { DialogItem } from "@/lib/notify";
+import { buildReport } from "@/lib/upload-report";
+import type { FileRead } from "@/lib/upload-report";
 
 // Where a file is up to while it is read and saved, so the page can show it is working.
 export type UploadProgress = { done: number; total: number; name: string; stage: "reading" | "saving" };
 const UPLOAD_TOAST = "upload";
+const KIND_LABEL: Record<string, string> = { stockcount: "Stock count", movement: "Stock movement", sales: "POS sales", apporders: "App orders", checklist: "Checklist" };
 // A file bigger than this is refused before parsing. A single outlet-day export is well under a megabyte; a whole-network,
 // multi-week dump can be tens of MB. The browser reads it on the main thread, so a very large file makes the tab stall for a
 // few seconds while it parses — tolerable, but a hard ceiling keeps a runaway export from locking the tab for minutes.
@@ -34,12 +40,13 @@ const CHUNK = 60;
 // Supabase returns at most 1000 rows to one request, and says nothing when it cuts a longer answer short. So a list that can run past
 // that is read page by page, in a fixed order, until a page comes back short.
 const PAGE = 1000;
-async function readAllPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
+async function readAllPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>, onRows?: (n: number) => void): Promise<T[]> {
   const rows: T[] = [];
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await page(from, from + PAGE - 1);
     if (error) throw error;
     rows.push(...(data ?? []));
+    onRows?.(data?.length ?? 0);
     if ((data?.length ?? 0) < PAGE) return rows;
   }
 }
@@ -50,7 +57,12 @@ const isoMinus = (iso: string, days: number) => {
 };
 const NAME_OF: Record<string, Kind> = { stockcount: "stockcount", movement: "movement", sales: "sales", apporders: "channels", checklist: "checklist" };
 
+/** How far the first load of the saved days has got: reading the list of days, then fetching them, then done. */
+export type LoadState = { stage: "index" | "days" | "done"; done: number; total: number };
+
 type Ctx = {
+  /** The real progress of loading the saved days from Supabase. */
+  load: LoadState;
   /** Changes whenever the uploaded sales change. A page that remembers sales results keys on it. */
   salesVer: number;
   store: Store;
@@ -67,6 +79,8 @@ type Ctx = {
   progress: UploadProgress | null;
   /** The first and last day saved in Supabase, whether or not the day is loaded yet. */
   bounds: { min: string; max: string } | null;
+  /** Saved days that belong to names which are not one of the 46 HQ outlets (closed outlets, test storages). They are kept but not used. */
+  hidden: { key: string; days: number }[];
   /** How many days each outlet has saved (by outlet key), counting days not loaded yet. */
   daysByOutlet: Record<string, number>;
   /** Loads the days inside a range that are saved but not loaded yet. Pages call this for the dates they show. */
@@ -121,7 +135,16 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }
   const [bounds, setBounds] = useState<{ min: string; max: string } | null>(null);
   const [daysByOutlet, setDaysByOutlet] = useState<Record<string, number>>({});
+  // Saved days of names that are not one of the 46 HQ outlets. They stay in Supabase but no page uses them.
+  const [hidden, setHidden] = useState<{ key: string; days: number }[]>([]);
   const [ranging, setRanging] = useState(0);
+  const [load, setLoad] = useState<LoadState>({ stage: supabase ? "index" : "done", done: 0, total: 0 });
+  // Days that have arrived out of every saved day, over every request of this page load, so the ring shows how far the loading really is.
+  const track = useRef({ done: 0, total: 0 });
+  const advance = useCallback((byDone: number) => {
+    track.current = { ...track.current, done: Math.min(track.current.total, track.current.done + byDone) };
+    setLoad((l) => ({ ...l, done: track.current.done, total: track.current.total }));
+  }, []);
   const [openCode, setOpenCode] = useState<string | null>(null);
   const [checklist, setChecklist] = useState<Checklist>({});
   const [requests, setRequests] = useState<DeleteRequest[]>([]);
@@ -158,32 +181,40 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
 
   // Fetches the saved days with these ids and adds them to the store. Ids already loaded or already being fetched are skipped. A
   // few ids are asked for by id. Many are asked for as one range of dates, which is one request however many days it holds.
-  const fetchDays = useCallback(
+  const fetchNow = useCallback(
     async (ids: string[]): Promise<boolean> => {
       if (!supabase) return true;
       const want = ids.filter((id) => !(id in storeRef.current) && !pending.current.has(id));
       if (!want.length) return true;
       want.forEach((id) => pending.current.add(id));
       setRanging((n) => n + 1);
+      let arrived = 0;
+      const arrive = (n: number) => {
+        const k = Math.min(n, want.length - arrived);
+        arrived += k;
+        advance(k);
+      };
       try {
         const got: { id: string; data: (Day & { __cl?: Checklist }) | null }[] = [];
         const isos = want.map((id) => indexRef.current.get(id)?.iso).filter((x): x is string => !!x);
         if (want.length > CHUNK && isos.length === want.length) {
           const from = isos.reduce((a, b) => (a < b ? a : b));
           const to = isos.reduce((a, b) => (a > b ? a : b));
-          got.push(...(await readAllPages((a, b) => supabase!.from("datasets_light").select("id,data").gte("date_iso", from).lte("date_iso", to).order("id").range(a, b))));
+          got.push(...(await withRetry(() => readAllPages((a, b) => supabase!.from("datasets_light").select("id,data").in("outlet_key", HQ_KEYS).gte("date_iso", from).lte("date_iso", to).order("id").range(a, b), arrive))));
         } else {
           for (let i = 0; i < want.length; i += CHUNK) {
-            const { data, error } = await supabase.from("datasets_light").select("id,data").in("id", want.slice(i, i + CHUNK));
+            // A request that fails (a dropped connection, a timeout) is tried again, so a page is not left with only some of its days.
+            const { data, error } = await withRetry(async () => await supabase!.from("datasets_light").select("id,data").in("id", want.slice(i, i + CHUNK)), { failed: (r) => !!r.error });
             if (error) throw error;
             got.push(...(data || []));
+            arrive(Math.min(CHUNK, want.length - i));
           }
         }
         const next: Store = { ...storeRef.current };
         got.forEach((r) => {
           if (r.id === CL_ID) {
             if (r.data?.__cl) setChecklist(r.data.__cl);
-          } else if (r.data && !(r.id in next)) next[r.id] = r.data; // a day already here may hold newer changes, so keep it
+          } else if (r.data && HQ.isHqKey(r.data.ok) && !(r.id in next)) next[r.id] = r.data; // a day already here may hold newer changes, so keep it. Only the 46 HQ outlets are kept.
         });
         commit(next);
         return true;
@@ -192,10 +223,23 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         return false;
       } finally {
         want.forEach((id) => pending.current.delete(id));
+        advance(want.length - arrived); // a failed or short request still ends, so the ring never waits for days that will not come
         setRanging((n) => n - 1);
       }
     },
-    [commit],
+    [commit, advance],
+  );
+  // Every request that is running now. A page that asks for days another page is already fetching waits for that fetch too, so when
+  // ensureRange finishes every day asked for is really in the store, on every device, however many pages asked at once.
+  const inflight = useRef<Set<Promise<boolean>>>(new Set());
+  const fetchDays = useCallback(
+    (ids: string[]): Promise<boolean> => {
+      const p = fetchNow(ids);
+      inflight.current.add(p);
+      void p.finally(() => inflight.current.delete(p));
+      return p;
+    },
+    [fetchNow],
   );
 
   const ensureRange = useCallback(
@@ -206,6 +250,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         if ((!span.from || v.iso >= span.from) && (!span.to || v.iso <= span.to)) need.push(id);
       });
       await fetchDays(need);
+      await Promise.all([...inflight.current]);
     },
     [fetchDays],
   );
@@ -219,14 +264,20 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     (async () => {
       try {
-        const rows = await readAllPages<{ id: string; outlet_key: string | null; date_iso: string | null }>((a, b) => supabase!.from("datasets").select("id,outlet_key,date_iso").order("id").range(a, b));
+        const rows = await withRetry(() => readAllPages<{ id: string; outlet_key: string | null; date_iso: string | null; n_counts: string | null }>((a, b) => supabase!.from("datasets").select("id,outlet_key,date_iso,n_counts:data->>nCounts").order("id").range(a, b)));
         if (!alive) return;
         const map = new Map<string, { ok: string; iso: string }>();
         const latest = new Map<string, { id: string; iso: string }>();
+        const latestCounted = new Map<string, { id: string; iso: string }>(); // each outlet's latest day that has a stock count
         const always: string[] = [CL_ID];
+        const notHq = new Map<string, number>();
         let max = "";
         for (const r of rows) {
           if (r.id === CL_ID) continue;
+          if (!HQ.isHqKey(r.outlet_key ?? "")) {
+            notHq.set(r.outlet_key ?? "(none)", (notHq.get(r.outlet_key ?? "(none)") ?? 0) + 1);
+            continue;
+          }
           if (!r.date_iso) {
             always.push(r.id); // a day saved before the date column existed: its range is unknown, so load it
             continue;
@@ -236,21 +287,33 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           if (r.date_iso > max) max = r.date_iso;
           const l = latest.get(ok);
           if (!l || r.date_iso > l.iso) latest.set(ok, { id: r.id, iso: r.date_iso });
+          if (Number(r.n_counts) > 0) {
+            const c = latestCounted.get(ok);
+            if (!c || r.date_iso > c.iso) latestCounted.set(ok, { id: r.id, iso: r.date_iso });
+          }
         }
         indexRef.current = map;
+        setHidden([...notHq].map(([key, days]) => ({ key, days })).sort((a, b) => b.days - a.days));
         refreshIndex();
         gate.current!.open();
+        // The progress is out of every saved day, so the ring only ever goes forward, whichever page asked for the days.
+        track.current.total = map.size + always.length;
+        setLoad((l) => ({ ...l, stage: "days", total: track.current.total }));
         const start = max ? isoMinus(max, WINDOW_DAYS - 1) : "";
         const inWindow = [...map.entries()].filter(([, v]) => v.iso >= start).map(([id]) => id);
-        // The latest week as one range, and a few single days: each outlet's latest day (so the Outlets page is right for an outlet
-        // that has not uploaded this week) and anything saved without a date.
-        const extras = [...new Set([...always, ...[...latest.values()].map((l) => l.id)])].filter((id) => !inWindow.includes(id));
+        // The latest week as one range, and a few single days: each outlet's latest day and its latest day with a stock count (so the
+        // Outlets page and the Dashboard show the same outlets on every computer, whatever page was opened first) and anything saved without a date.
+        const extras = [...new Set([...always, ...[...latest.values()].map((l) => l.id), ...[...latestCounted.values()].map((l) => l.id)])].filter((id) => !inWindow.includes(id));
         const [a, b] = await Promise.all([fetchDays(inWindow), fetchDays(extras)]);
         const ok = a && b;
-        if (alive) setCloud(ok ? "synced" : "error");
+        if (alive) {
+          setCloud(ok ? "synced" : "error");
+          setLoad((l) => ({ ...l, stage: "done" }));
+        }
       } catch (e) {
         gate.current!.open();
         if (alive) {
+          setLoad((l) => ({ ...l, stage: "done" }));
           setCloud("error");
           reportError(e, { what: "load your data from Supabase", retry: () => window.location.reload() });
         }
@@ -262,7 +325,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   }, [fetchDays, refreshIndex]);
 
   // Saves the days to Supabase. Returns null when it worked, or the error so the caller can tell the person.
-  const cloudSave = useCallback(async (s: Store, keys: Set<string>): Promise<unknown> => {
+  const cloudSave = useCallback(async (s: Store, keys: Set<string>, onSaved?: (done: number, total: number) => void): Promise<unknown> => {
     if (!supabase) return null;
     // A day is worth saving when it has POS sales, stock items, stock movement or platform figures. A ZEONIQ/POS upload has only
     // sales (no count or movement on that day yet), a Grab, Shopee, App or FoodPanda upload has no stock items, and a Stock Movement
@@ -283,6 +346,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         const rows = ks.slice(i, i + 20).map((k) => ({ id: k, outlet: s[k].outlet, outlet_key: s[k].ok, date: s[k].date, date_iso: toIsoDate(s[k].date) || null, data: { ...s[k], counts: {} } }));
         const { error } = await supabase.from("datasets").upsert(rows);
         if (error) throw error;
+        onSaved?.(Math.min(i + 20, ks.length), ks.length);
       }
       ks.forEach((k) => {
         const iso = toIsoDate(s[k].date);
@@ -334,19 +398,21 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const grn: string[] = [];
       const touched = new Set<string>();
       const failed: DialogItem[] = [];
+      const reads: FileRead[] = []; // every file in the order chosen, for the result dialog
       const notes: DialogItem[] = []; // things worth a look in files that were read fine, such as stores that matched no outlet
       let clNew = false;
-      toast.loading(`Reading ${total} ${total === 1 ? "file" : "files"}`, { id: UPLOAD_TOAST, description: "Please keep this page open." });
       try {
         for (let i = 0; i < total; i++) {
           const f = files[i];
           setStatus(`Parsing ${i + 1} of ${total}: ${f.name}…`);
           setProgress({ done: i, total, name: f.name, stage: "reading" });
           const big = f.size > BIG_FILE_BYTES;
-          toast.loading(`Reading file ${i + 1} of ${total}`, { id: UPLOAD_TOAST, description: big ? `${f.name} — ${Math.round(f.size / 1048576)} MB, this may take a moment and the page may pause.` : f.name });
-          // A big file is parsed on the main thread, so give the toast above a beat to paint before the tab stalls on it.
+          // A big file is parsed on the main thread, so give the progress ring a beat to paint before the tab stalls on it.
           await new Promise((r) => setTimeout(r, big ? 60 : 0));
           const mine: string[] = [];
+          const read: FileRead = { name: f.name, kind: "", days: 0 };
+          reads.push(read);
+          takeSkipped(); // forget names left out of the previous file
           if (f.size > MAX_FILE_BYTES) {
             failed.push({ name: f.name, detail: `This file is ${Math.round(f.size / 1048576)} MB, over the ${Math.round(MAX_FILE_BYTES / 1048576)} MB limit for reading in the browser. It looks like a whole-network export — please upload one outlet (or a shorter period) at a time.` });
             continue;
@@ -355,11 +421,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             if (/\.pdf$/i.test(f.name)) {
               const key = ingestGrn(draft, await parseGrnPdf(await f.arrayBuffer()));
               if (!key) {
-                failed.push({ name: f.name, detail: "This PDF is not a readable GRN. No GRN number, date, storage or items were found in it." });
+                const left = takeSkipped();
+                failed.push({ name: f.name, detail: left.length ? `The storage in this PDF is not one of the 46 HQ outlets, so it was not kept: ${left.map((x) => `${x.name} (${x.reason})`).join("; ")}.` : "This PDF is not a readable GRN. No GRN number, date, storage or items were found in it." });
                 continue;
               }
               grn.push(f.name);
               names.grn.push(f.name);
+              read.kind = "GRN";
               mine.push(key);
             } else {
               const bytes = new Uint8Array(await f.arrayBuffer());
@@ -381,6 +449,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
                 }
                 mine.push(...got);
                 names.channels.push(f.name);
+                read.kind = `${platform.platform} orders`;
                 // The dialog speaks plain words. The exact wording stays in the console for Finance, and a finding that is a Finance decision is not shown.
                 for (const x of platform.issues) {
                   if (x.severity === "info") continue;
@@ -399,15 +468,20 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
                     continue;
                   }
                   clNew = true;
+                  read.kind = "Checklist";
                 } else {
                   failed.push({ name: f.name, detail: "This file was not recognised as a Zeoniq, Codemax, TreeAMS, Grab or Shopee export. Check that it is the right report." });
                   continue;
                 }
                 if (k !== "checklist" && !mine.length) {
-                  failed.push({ name: f.name, detail: "The file was recognised, but no outlet or date could be read from it." });
+                  const left = takeSkipped();
+                  failed.push({ name: f.name, detail: left.length ? `None of the outlets in this file are among the 46 HQ outlets, so nothing was kept: ${left.map((x) => `${x.name} (${x.reason})`).join("; ")}.` : "The file was recognised, but no outlet or date could be read from it." });
                   continue;
                 }
-                if (k) names[NAME_OF[k]].push(f.name);
+                if (k) {
+                  names[NAME_OF[k]].push(f.name);
+                  read.kind = KIND_LABEL[k] ?? "";
+                }
               }
             }
           } catch (e) {
@@ -415,6 +489,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             failed.push({ name: f.name, detail: `This file could not be opened. It may be damaged, password protected or not the right type. (${e instanceof Error ? e.message : String(e)})` });
             continue;
           }
+          // Names in the file that are not HQ outlets were left out. Say so, so nobody wonders where they went.
+          const left = takeSkipped();
+          if (left.length) notes.push({ name: f.name, detail: `Left out because they are not one of the 46 HQ outlets: ${left.map((x) => `${x.name} (${x.reason})`).join("; ")}.` });
+          read.days = mine.length;
           for (const key of mine) {
             touched.add(key);
             const d = draft[key];
@@ -430,6 +508,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             if (who) draft[key].upBy = who;
           }
         });
+        // Counts that look like data entry mistakes are found as the files are read. They are saved exactly as they are and only flagged.
+        const touchedDays = new Set([...touched].filter((k) => draft[k]).map((k) => `${draft[k].ok}|${toIsoDate(draft[k].date)}`));
+        const flaggedNew = touchedDays.size ? anomaliesOf(draft).filter((a) => touchedDays.has(`${a.ok}|${a.iso}`)) : [];
+        if (flaggedNew.length) {
+          const show = flaggedNew.slice(0, 5).map((a) => `${a.item}, ${a.outlet}, ${a.iso}: ${a.phys} counted, ${a.sys} in the system (${a.rm < 0 ? "−" : "+"}RM ${Math.round(Math.abs(a.rm)).toLocaleString("en")})`);
+          notes.push({ name: `${flaggedNew.length} ${flaggedNew.length === 1 ? "count" : "counts"} flagged as likely data entry mistakes`, detail: `${show.join("; ")}${flaggedNew.length > 5 ? `; and ${flaggedNew.length - 5} more` : ""}. They are saved as they are and flagged on the Food variance pages.` });
+        }
         setGrnDocs((g) => [...g, ...grn]);
         setFileNames(names);
         if (clNew) setChecklist(cl);
@@ -437,34 +522,41 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         setStatus(`${ok} file(s) added.`);
 
         let saveError: unknown = null;
+        // The save reports how many outlet days are in, so the ring on the page shows the real progress. If it fails, the person can try again.
+        const save = async () => {
+          setProgress({ done: 0, total: touched.size, name: "", stage: "saving" });
+          let err = await cloudSave(draft, touched, (done, tot) => setProgress({ done, total: tot, name: "", stage: "saving" }));
+          if (!err && clNew) err = await saveChecklist(cl);
+          return err;
+        };
         if (supabase && (touched.size || clNew)) {
-          setProgress({ done: total, total, name: "", stage: "saving" });
-          toast.loading(`Saving ${touched.size} ${touched.size === 1 ? "day" : "days"} to Supabase`, { id: UPLOAD_TOAST, description: "Almost done." });
-          saveError = await cloudSave(draft, touched);
-          if (!saveError && clNew) saveError = await saveChecklist(cl);
+          saveError = await save();
+          while (saveError) {
+            const d = describeError(saveError, "save to Supabase");
+            setProgress(null);
+            if (!(await saveFailedDialog({ text: d.text, detail: d.detail }))) break;
+            saveError = await save();
+          }
         }
 
-        if (saveError) {
-          toast.dismiss(UPLOAD_TOAST);
-          const d = describeError(saveError, "save to Supabase");
-          void errorDialog({ title: "Read, but not saved", text: `${d.text} Your files are shown on this page for now, but they will be lost if you close the tab.`, detail: d.detail });
-        } else if (failed.length === total) {
-          toast.dismiss(UPLOAD_TOAST);
-          void errorDialog({ title: total === 1 ? "This file could not be read" : `None of the ${total} files could be read`, text: "Nothing was added.", items: failed });
-        } else if (failed.length) {
-          toast.warning(`${ok} of ${total} files added`, {
-            id: UPLOAD_TOAST,
-            description: `${failed.length} could not be read.`,
-            duration: 15000,
-            action: { label: "See which", onClick: () => void errorDialog({ icon: "warning", title: `${failed.length} ${failed.length === 1 ? "file" : "files"} could not be read`, text: "The other files were added.", items: failed }) },
-          });
-        } else {
-          // A checklist saves to its own row, not an outlet day, so count it in the message instead of showing "0 days".
-          const saved = [touched.size ? `${touched.size} outlet ${touched.size === 1 ? "day" : "days"}` : "", clNew ? "the checklist" : ""].filter(Boolean).join(" and ");
-          toast.success(`${ok} ${ok === 1 ? "file" : "files"} added`, { id: UPLOAD_TOAST, description: supabase ? `${saved || "Nothing new"} saved to Supabase.` : "Kept on this computer only.", duration: 6000 });
-        }
-        if (notes.length && !saveError) {
-          void errorDialog({ icon: "warning", title: "Added, but please check", text: "Your files were added. Some rows were left out of the figures:", items: notes });
+        if (!saveError) {
+          const report = buildReport(reads, failed, notes);
+          const added = report.counts.added + report.counts.warning;
+          if (report.allFailed) {
+            void uploadResultDialog(report);
+          } else if (report.needsLook) {
+            toast.warning(`${added} of ${total} ${total === 1 ? "file" : "files"} added`, {
+              id: UPLOAD_TOAST,
+              description: report.counts.failed ? `${report.counts.failed} could not be read.` : "Added, with something to check.",
+              duration: 10000,
+              action: { label: "See details", onClick: () => void uploadResultDialog(report) },
+            });
+            void uploadResultDialog(report);
+          } else {
+            // A checklist saves to its own row, not an outlet day, so count it in the message instead of showing "0 days".
+            const saved = [touched.size ? `${touched.size} outlet ${touched.size === 1 ? "day" : "days"}` : "", clNew ? "the checklist" : ""].filter(Boolean).join(" and ");
+            toast.success(`${ok} ${ok === 1 ? "file" : "files"} added`, { id: UPLOAD_TOAST, description: supabase ? `${saved || "Nothing new"} saved to Supabase.` : "Kept on this computer only.", duration: 6000 });
+          }
         }
       } catch (e) {
         toast.dismiss(UPLOAD_TOAST);
@@ -589,8 +681,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // goes to the pages so they drop what they remembered.
   const salesVer = useMemo(() => setRealSales(store), [store]);
   const value = useMemo<Ctx>(
-    () => ({ salesVer, store, curO, curD, cur, setOutlet, setDate: setCurD, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, ensureRange, ranging: ranging > 0, handleFiles, loadSample, clearAll, openCode, setOpenCode, checklist, requests, deleteDay, requestDelete, rejectRequest }),
-    [salesVer, store, curO, curD, cur, setOutlet, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, ensureRange, ranging, handleFiles, loadSample, clearAll, openCode, checklist, requests, deleteDay, requestDelete, rejectRequest],
+    () => ({ load, salesVer, store, curO, curD, cur, setOutlet, setDate: setCurD, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, hidden, ensureRange, ranging: ranging > 0, handleFiles, loadSample, clearAll, openCode, setOpenCode, checklist, requests, deleteDay, requestDelete, rejectRequest }),
+    [load, salesVer, store, curO, curD, cur, setOutlet, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, hidden, ensureRange, ranging, handleFiles, loadSample, clearAll, openCode, checklist, requests, deleteDay, requestDelete, rejectRequest],
   );
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

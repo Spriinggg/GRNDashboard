@@ -6,14 +6,18 @@ import { outletLocations, type Region } from "@/lib/outlet-locations";
 import { fromIso, spanText, toIso } from "@/lib/date-span";
 import type { DateSpan } from "@/lib/date-span";
 import { realDayTotal, realHours, salesVersion } from "@/lib/real-sales";
+import { addDaysIso, latestDay } from "@/lib/today";
 
 export type Metric = "sales" | "pizzas";
 export type Level = "network" | "outlet" | "month" | "day";
 export type PeriodKey = string; // "mtd", "ytd" or a month such as "m9" for October
 
 export const YEAR = 2026;
-export const LAST_M = 10; // November (0-based), the latest month with data
-export const LAST_D = 26; // data runs to 26 Nov
+// The latest day is today, so the calendars and the "month to date" periods run up to today and not to a day typed into the code. A day with
+// no file yet simply has no figures. Outside the data year it is clamped to the year's last (or first) day.
+const LATEST = latestDay(YEAR);
+export const LAST_M = LATEST.m; // 0-based month of the latest day
+export const LAST_D = LATEST.d;
 export const IDEAL_FC = 30; // ideal food cost, % of sales
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -95,9 +99,12 @@ function hourSales(o: Profile, m: number, d: number): number[] {
 export type Range = [m: number, d1: number, d2: number];
 export type Period = { key: PeriodKey; label: string; prevLabel: string; ranges: Range[]; prev: Range[] | null };
 const whole = (m: number): Range => [m, 1, lastDay(m)];
-// Month to date, year to date, then each finished month, newest first.
+// Yesterday, the day before today (the last day of the month before when today is the 1st). Empty in the first days of the year's data.
+export const YESTERDAY: Range[] = LAST_D > 1 ? [[LAST_M, LAST_D - 1, LAST_D - 1]] : LAST_M > 0 ? [[LAST_M - 1, dim(LAST_M - 1), dim(LAST_M - 1)]] : [];
+// Today, month to date, year to date, then each finished month, newest first.
 export const PERIODS: Period[] = [
-  { key: "mtd", label: `Month to date (${MONTHS[LAST_M]})`, prevLabel: "same days in Oct", ranges: [[LAST_M, 1, LAST_D]], prev: [[LAST_M - 1, 1, LAST_D]] },
+  { key: "today", label: `Today (${LAST_D} ${MONTHS[LAST_M]})`, prevLabel: "yesterday", ranges: [[LAST_M, LAST_D, LAST_D]], prev: YESTERDAY.length ? YESTERDAY : null },
+  { key: "mtd", label: `Month to date (${MONTHS[LAST_M]})`, prevLabel: LAST_M > 0 ? `same days in ${MONTHS[LAST_M - 1]}` : "", ranges: [[LAST_M, 1, LAST_D]], prev: LAST_M > 0 ? [[LAST_M - 1, 1, Math.min(LAST_D, dim(LAST_M - 1))]] : null },
   { key: "ytd", label: "Year to date", prevLabel: "", ranges: Array.from({ length: LAST_M + 1 }, (_, m) => whole(m)), prev: null },
   ...Array.from({ length: LAST_M }, (_, i): Period => {
     const m = LAST_M - 1 - i;
@@ -133,6 +140,26 @@ export function rangesOfSpan(s: DateSpan): Range[] {
 }
 
 export const customKey = (s: DateSpan): PeriodKey => `c:${s.from}..${s.to}`;
+
+/** The latest day (today) as "YYYY-MM-DD". */
+export const LATEST_ISO = isoOf(LAST_M, LAST_D);
+/** The dates every page opens on: today only. */
+export const TODAY_SPAN: DateSpan = { from: LATEST_ISO, to: LATEST_ISO };
+/** The period every page opens on (and goes back to on Clear): today only. */
+export const DEFAULT_PERIOD: PeriodKey = "today";
+/** The last `n` days up to and including today, split by month (a week can start in the month before). */
+/** The days from `from` back to `to` back from today (6 and 0 is the last 7 days, 13 and 7 the 7 days before), split by month. */
+export const daysBackRanges = (from: number, to: number): Range[] => rangesOfSpan({ from: addDaysIso(LATEST_ISO, -from), to: addDaysIso(LATEST_ISO, -to) });
+export const lastDaysRanges = (n: number): Range[] => daysBackRanges(n - 1, 0);
+// The month before, and the one before that, for the quick periods of the sample pages. Empty when today is too early in the year to have them.
+const wholeOf = (m: number): Range[] => (m >= 0 ? [[m, 1, dim(m)]] : []);
+export const PM_RANGES = wholeOf(LAST_M - 1);
+export const PPM_RANGES = wholeOf(LAST_M - 2);
+export const PM_LABEL = LAST_M > 0 ? `${MONTHS[LAST_M - 1]} ${YEAR}` : "";
+export const PPM_LABEL = LAST_M > 1 ? MONTHS[LAST_M - 2] : "";
+/** The same days of the month before, for month to date. */
+export const MTD_PREV: Range[] = LAST_M > 0 ? [[LAST_M - 1, 1, Math.min(LAST_D, dim(LAST_M - 1))]] : [];
+export const MTD_PREV_LABEL = LAST_M > 0 ? `same days in ${MONTHS[LAST_M - 1]}` : "";
 const customCache = new Map<string, Period>(); // the same object each time, so a page's useMemo on the period does not run again
 function customPeriod(key: PeriodKey): Period {
   const hit = customCache.get(key);

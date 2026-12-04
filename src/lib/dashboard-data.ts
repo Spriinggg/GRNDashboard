@@ -134,7 +134,7 @@ export function buildOverview(span: DateSpan, pool: number[], dow: Dow = "all", 
   if (store && !SHOW_SAMPLE) {
     const rows = dayRows(store, grnDocs);
     const poolNorm = new Set(names.map((n) => norm(n)));
-    const rgrid = buildRealGrid(rows, store, span, dow);
+    const rgrid = buildRealGrid(rows, store, span, dow); // every count is in the figures, as on the Food variance page
     const cells = rgrid.cells.filter((c) => poolNorm.has(norm(rgrid.outlets[c.o].name)));
     const short = cells.reduce((s, c) => s + c.short, 0);
     let shortBefore: number | null = null;

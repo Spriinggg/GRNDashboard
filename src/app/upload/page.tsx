@@ -1,7 +1,8 @@
 "use client";
 
 import { SHOW_SAMPLE } from "@/lib/flags";
-import { Loader2, Upload as UploadIcon } from "lucide-react";
+import { OtherNamesNote } from "@/components/other-names-note";
+import { Upload as UploadIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { ChannelLogo } from "@/components/channel-parts";
@@ -22,7 +23,9 @@ import { dKey, fmtD, outletsOf, toIsoDate } from "@/lib/calc";
 import { confirmDialog } from "@/lib/notify";
 import { CHANNELS } from "@/lib/channel-mock";
 import type { ChannelKey } from "@/lib/channel-mock";
-import { NO_SPAN, dowText, fromIso, inFilter, isOpen, spanText, toIso, type DateSpan, type Dow } from "@/lib/date-span";
+import { NO_COLUMN_FILTERS, NO_UPLOADER, distinct, matchesColumns, matchesSearch, type ColumnFilters, type Tri, type UploadRow } from "@/lib/upload-filter";
+import { NO_SPAN, datePresets, dowText, fromIso, inFilter, isOpen, spanText, todaySpan, type DateSpan, type Dow } from "@/lib/date-span";
+import { todayIso } from "@/lib/today";
 import type { DatePreset } from "@/components/date-range-filter";
 import type { Day, Kind } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -41,7 +44,7 @@ const SOURCES: { kind: Kind; title: string; hint: string; accept: string; requir
 const CHANNEL_LOGOS = CHANNELS.filter((c) => c.key !== "walkin");
 const CHANNEL_BY_KEY = Object.fromEntries(CHANNELS.map((c) => [c.key, c])) as Record<ChannelKey, (typeof CHANNELS)[number]>;
 type ChannelFilter = "all" | "none" | ChannelKey;
-const SHOW_LABEL: Record<string, string> = { all: "All days", missing: "Something missing", ok: "Complete" };
+const SHOW_LABEL: Record<string, string> = { all: "All records", missing: "Something missing", ok: "Complete" };
 
 const fmtTs = (iso?: string) => {
   if (!iso) return "";
@@ -51,6 +54,8 @@ const fmtTs = (iso?: string) => {
 
 // The delivery channels a day has figures for, in a fixed order: the App, then Grab, Shopee and FoodPanda. The platform files fill
 // day.platforms (Apps is the US Pizza App). The older single figure per channel in day.channels counts too.
+// The dropdowns have no empty choice, so "any" is this word and the filter itself keeps "".
+const ANY = "__any__";
 const CH_ORDER: ChannelKey[] = ["app", "grab", "shopee", "panda"];
 const PLATFORM_CH = { grab: "grab", shopee: "shopee", apps: "app", panda: "panda" } as const;
 function channelsOf(d: Day): ChannelKey[] {
@@ -60,7 +65,7 @@ function channelsOf(d: Day): ChannelKey[] {
   return CH_ORDER.filter((k) => has.has(k));
 }
 
-type DayRow = { key: string; outlet: string; date: string; iso: string; sample: boolean; sales: boolean; channels: boolean; chs: ChannelKey[]; count: boolean; movement: boolean; grn: boolean; complete: boolean; items: number; by: string; at: string; files: string[] };
+type DayRow = UploadRow & { key: string; outlet: string; date: string; iso: string; sample: boolean; sales: boolean; channels: boolean; chs: ChannelKey[]; count: boolean; movement: boolean; grn: boolean; complete: boolean; items: number; by: string; at: string; files: string[] };
 
 function SourceCard({ source, loadedText, names, over, setOver, onFiles, disabled }: { source: (typeof SOURCES)[number]; loadedText: string; names: string[]; over: boolean; setOver: (on: boolean) => void; onFiles: (files: File[]) => void; disabled: boolean }) {
   const input = useRef<HTMLInputElement>(null);
@@ -133,14 +138,16 @@ function SourceCard({ source, loadedText, names, over, setOver, onFiles, disable
 }
 
 export default function Upload() {
-  const { store, checklist, fileNames, handleFiles, loadSample, clearAll, status, progress, requests, deleteDay, requestDelete, bounds, ensureRange } = useData();
+  const { store, checklist, fileNames, handleFiles, loadSample, clearAll, status, progress, requests, deleteDay, requestDelete, bounds, hidden, ensureRange } = useData();
   const { isAdmin } = useAuth();
   const [over, setOver] = useState<Kind | null>(null);
   const [q, setQ] = useState("");
   const [show, setShow] = useState("all");
-  const [span, setSpan] = useState<DateSpan>(NO_SPAN);
+  const [span, setSpan] = useState<DateSpan>(todaySpan);
   const [dow, setDow] = useState<Dow>("all");
   const [ch, setCh] = useState<ChannelFilter>("all");
+  const [cols, setCols] = useState<ColumnFilters>(NO_COLUMN_FILTERS); // one filter for each column of the table
+  const setCol = <K extends keyof ColumnFilters>(k: K, v: ColumnFilters[K]) => setCols((c) => ({ ...c, [k]: v }));
   // The table lists every saved day, so every saved day is loaded here.
   useEffect(() => {
     void ensureRange(NO_SPAN);
@@ -159,15 +166,14 @@ export default function Upload() {
           const d = store[key];
           const chs = channelsOf(d);
           const [sales, channels, count, movement, grn] = [!!d.sales, chs.length > 0, !!d.nCounts, !!d.mv, !!d.grns?.length];
-          return { key, outlet: d.outlet, date: d.date, iso: toIsoDate(d.date), sample: d.sample, sales, channels, chs, count, movement, grn, complete: sales && count && movement && grn, items: d.items?.length ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", files: d.files ?? [] };
+          return { key, outlet: d.outlet, date: d.date, dateText: fmtD(d.date), iso: toIsoDate(d.date), sample: d.sample, sales, channels, chs, chLabels: chs.map((k) => CHANNEL_BY_KEY[k].label), count, movement, grn, complete: sales && count && movement && grn, items: d.items?.length ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", atText: fmtTs(d.upAt), files: d.files ?? [] };
         })
         .sort((a, b) => dKey(b.date) - dKey(a.date) || a.outlet.localeCompare(b.outlet)),
     [store],
   );
 
-  const needle = q.trim().toLowerCase();
   const hasChannel = (r: DayRow, c: ChannelFilter) => (c === "all" ? true : c === "none" ? r.chs.length === 0 : r.chs.includes(c));
-  const filtered = rows.filter((r) => (show === "all" || (show === "ok" ? r.complete : !r.complete)) && hasChannel(r, ch) && inFilter(r.iso, span, dow) && (!needle || (r.outlet + " " + fmtD(r.date) + " " + r.date).toLowerCase().includes(needle)));
+  const filtered = rows.filter((r) => (show === "all" || (show === "ok" ? r.complete : !r.complete)) && hasChannel(r, ch) && inFilter(r.iso, span, dow) && matchesColumns(r, cols) && matchesSearch(r, q));
   // The channel dropdown: each platform with its logo and how many days have it, then the days with none.
   const channelOptions: SelectOption<ChannelFilter>[] = [
     { value: "all", label: "All channels", meta: String(rows.length) },
@@ -176,27 +182,48 @@ export default function Upload() {
   ];
   const channelLabel = (c: ChannelFilter) => channelOptions.find((o) => o.value === c)!.label;
   const missing = rows.filter((r) => !r.complete).length;
+  // The row count is one row for each outlet on each day. What the person means by "days" is the calendar days, so both are said.
+  const shownDays = new Set(filtered.map((r) => r.iso)).size;
+  const shownOutlets = new Set(filtered.map((r) => r.outlet)).size;
+  const shownMissing = filtered.filter((r) => !r.complete).length;
+  // Options for the column filters, with how many days each one holds.
+  const outletOptions: SelectOption<string>[] = [{ value: ANY, label: "All outlets", meta: String(rows.length) }, ...distinct(rows, (r) => r.outlet).map((o) => ({ value: o.value, label: o.value, meta: String(o.count) }))];
+  const noUploader = rows.filter((r) => r.by === "").length;
+  const byOptions: SelectOption<string>[] = [
+    { value: ANY, label: "Anyone", meta: String(rows.length) },
+    ...distinct(rows, (r) => r.by).map((o) => ({ value: o.value, label: o.value, meta: String(o.count) })),
+    ...(noUploader ? [{ value: NO_UPLOADER, label: "Not recorded", meta: String(noUploader) }] : []),
+  ];
+  const triOptions = (pick: (r: DayRow) => boolean): SelectOption<Tri>[] => [
+    { value: "all", label: "All", meta: String(rows.length) },
+    { value: "yes", label: "Loaded", meta: String(rows.filter(pick).length) },
+    { value: "no", label: "Missing", meta: String(rows.filter((r) => !pick(r)).length) },
+  ];
+  const TRI_COLUMNS: { key: "sales" | "count" | "movement" | "grn"; label: string; pick: (r: DayRow) => boolean }[] = [
+    { key: "sales", label: "POS sales", pick: (r) => r.sales },
+    { key: "count", label: "Stock count", pick: (r) => r.count },
+    { key: "movement", label: "Movement", pick: (r) => r.movement },
+    { key: "grn", label: "GRN", pick: (r) => r.grn },
+  ];
+  const triWord = (t: Tri) => (t === "yes" ? "loaded" : "missing");
   const view = useTableView(filtered, {
     pageSize: 10,
-    resetKey: `${q}|${show}|${ch}|${span.from}|${span.to}|${dow}`,
+    resetKey: `${q}|${show}|${ch}|${span.from}|${span.to}|${dow}|${JSON.stringify(cols)}`,
     sorts: { date: (r) => dKey(r.date), outlet: (r) => r.outlet, sales: (r) => Number(r.sales), channels: (r) => r.chs.length, count: (r) => Number(r.count), movement: (r) => Number(r.movement), grn: (r) => Number(r.grn), items: (r) => r.items, at: (r) => r.at },
   });
   const isos = rows.map((r) => r.iso).filter(Boolean).sort();
   const min = bounds ? fromIso(bounds.min) : isos.length ? fromIso(isos[0]) : new Date(2026, 0, 1);
-  const max = bounds ? fromIso(bounds.max) : isos.length ? fromIso(isos[isos.length - 1]) : new Date(2026, 11, 31);
-  const isoMax = toIso(max);
-  const presets: DatePreset[] = [
-    { key: "all", label: "All", span: NO_SPAN },
-    { key: "latest", label: "Latest day", span: { from: isoMax, to: isoMax } },
-    { key: "d7", label: "Last 7 days", span: { from: toIso(new Date(max.getFullYear(), max.getMonth(), max.getDate() - 6)), to: isoMax } },
-  ];
-  const narrowed = q !== "" || show !== "all" || ch !== "all" || !isOpen(span) || dow !== "all";
+  const max = fromIso(todayIso()); // the calendar runs up to today, even before today's files are uploaded
+  const presets: DatePreset[] = datePresets();
+  const colsOn = JSON.stringify(cols) !== JSON.stringify(NO_COLUMN_FILTERS);
+  const narrowed = q !== "" || show !== "all" || ch !== "all" || !isOpen(span) || dow !== "all" || colsOn;
   const clearFilters = () => {
     setQ("");
     setShow("all");
     setCh("all");
     setSpan(NO_SPAN);
     setDow("all");
+    setCols(NO_COLUMN_FILTERS);
   };
 
   // What is loaded for each source, worked out from the saved days.
@@ -208,7 +235,8 @@ export default function Upload() {
     const mine = days.filter(s.loaded);
     if (!mine.length) return "Nothing loaded yet";
     const last = mine.map((d) => d.date).sort((a, b) => dKey(b) - dKey(a))[0];
-    return `${mine.length} ${mine.length === 1 ? "day" : "days"} loaded · latest ${fmtD(last)}`;
+    const nDays = new Set(mine.map((d) => d.date)).size;
+    return `${mine.length} outlet ${mine.length === 1 ? "day" : "days"} (${nDays} calendar ${nDays === 1 ? "day" : "days"}) loaded · latest ${fmtD(last)}`;
   };
   const clear = async () => {
     const yes = await confirmDialog({ title: "Clear all data?", text: "This removes every loaded day, including the saved copy in Supabase, for everyone. It cannot be undone.", confirmText: "Clear all data", danger: true });
@@ -222,19 +250,7 @@ export default function Upload() {
         {status || (nD ? `${nO} ${nO === 1 ? "outlet" : "outlets"}, ${nD} outlet ${nD === 1 ? "day" : "days"} loaded. Parsed in your browser and saved to your cloud.` : "Nothing loaded yet. Everything is parsed in your browser and saved to your cloud. No file leaves your machine.")}
       </div>
 
-      {progress ? (
-        <div role="status" aria-live="polite" className="flex items-start gap-3 rounded-xl border bg-card p-4 shadow-sm">
-          <Loader2 aria-hidden className="mt-0.5 size-5 shrink-0 animate-spin text-primary motion-reduce:animate-none" />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">{progress.stage === "reading" ? `Reading file ${progress.done + 1} of ${progress.total}` : "Saving to Supabase"}</p>
-            <p className="truncate text-xs text-muted-foreground">{progress.stage === "reading" ? progress.name : "Almost done. This takes a few seconds."}</p>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="Upload progress" aria-valuemin={0} aria-valuemax={progress.total} aria-valuenow={progress.done}>
-              <i className={cn("block h-full rounded-full bg-primary transition-[width] duration-300", progress.stage === "saving" && "animate-pulse")} style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
-            </div>
-            <p className="mt-2 text-xs text-muted-foreground">Please keep this page open until it finishes.</p>
-          </div>
-        </div>
-      ) : null}
+      <OtherNamesNote names={hidden} />
 
       <section aria-label="Upload files" className="flex flex-col gap-3">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -266,28 +282,41 @@ export default function Upload() {
         </div>
 
         <FilterBar
+          more={
+            <>
+          <FilterSelect boxed label="Uploaded by" value={cols.by || ANY} onChange={(v) => setCol("by", v === ANY ? "" : v)} options={byOptions} />
+          {TRI_COLUMNS.map((c) => (
+            <FilterSelect key={c.key} boxed label={c.label} value={cols[c.key]} onChange={(v) => setCol(c.key, v)} options={triOptions(c.pick)} />
+          ))}
+          <FilterSelect boxed label="Channel" value={ch} onChange={setCh} options={channelOptions} />
+            </>
+          }
+          moreActive={(cols.by ? 1 : 0) + TRI_COLUMNS.filter((c) => cols[c.key] !== "all").length + (ch !== "all" ? 1 : 0)}
           active={[
-            ...(show !== "all" ? [{ key: "show", label: `Days: ${SHOW_LABEL[show]}`, onClear: () => setShow("all") }] : []),
+            ...(show !== "all" ? [{ key: "show", label: `Show: ${SHOW_LABEL[show]}`, onClear: () => setShow("all") }] : []),
             ...(ch !== "all" ? [{ key: "ch", label: `Channel: ${channelLabel(ch)}`, node: ch === "none" ? undefined : <span className="inline-flex items-center gap-1.5">Channel: <ChannelLogo channel={CHANNEL_BY_KEY[ch]} size="chip" showName={false} /> {channelLabel(ch)}</span>, onClear: () => setCh("all") }] : []),
             ...(!isOpen(span) ? [{ key: "span", label: `Dates: ${spanText(span)}`, onClear: () => setSpan(NO_SPAN) }] : []),
             ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
+            ...(cols.outlet ? [{ key: "outlet", label: `Outlet: ${cols.outlet}`, onClear: () => setCol("outlet", "") }] : []),
+            ...(cols.by ? [{ key: "by", label: `Uploaded by: ${cols.by === NO_UPLOADER ? "not recorded" : cols.by}`, onClear: () => setCol("by", "") }] : []),
+            ...TRI_COLUMNS.filter((c) => cols[c.key] !== "all").map((c) => ({ key: c.key, label: `${c.label}: ${triWord(cols[c.key])}`, onClear: () => setCol(c.key, "all") })),
             ...(q ? [{ key: "q", label: `Search: “${q}”`, onClear: () => setQ("") }] : []),
           ]}
           onClearAll={clearFilters}
         >
-          <FilterSearch value={q} onChange={setQ} placeholder="Search outlet or day" />
+          <FilterSearch value={q} onChange={setQ} placeholder="Search anything: outlet, date, uploader, file" />
           <FilterSelect
             boxed
-            label="Days"
+            label="Show"
             value={show}
             onChange={setShow}
             options={[
-              { value: "all", label: "All days", meta: String(rows.length) },
+              { value: "all", label: "All records", meta: String(rows.length) },
               { value: "missing", label: "Something missing", meta: String(missing) },
               { value: "ok", label: "Complete", meta: String(rows.length - missing) },
             ]}
           />
-          <FilterSelect boxed label="Channel" value={ch} onChange={setCh} options={channelOptions} />
+          <FilterSelect boxed label="Outlet" value={cols.outlet || ANY} onChange={(v) => setCol("outlet", v === ANY ? "" : v)} options={outletOptions} />
           <DateRangeFilter label="Dates" value={span} onChange={setSpan} min={min} max={max} dow={dow} onDowChange={setDow} presets={presets} />
         </FilterBar>
 
@@ -295,9 +324,13 @@ export default function Upload() {
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3">
             <p aria-live="polite" className="text-sm">
               <b className="text-base font-semibold tabular-nums">
-                {filtered.length} {filtered.length === 1 ? "day" : "days"}
+                {filtered.length.toLocaleString("en")} {filtered.length === 1 ? "outlet day" : "outlet days"}
               </b>
-              {missing ? <span className="text-muted-foreground tabular-nums"> · {missing} with a file missing</span> : null}
+              <span className="text-muted-foreground tabular-nums">
+                {" "}
+                · {shownDays.toLocaleString("en")} calendar {shownDays === 1 ? "day" : "days"} · {shownOutlets} {shownOutlets === 1 ? "outlet" : "outlets"}
+                {shownMissing ? ` · ${shownMissing.toLocaleString("en")} with a file missing` : ""}
+              </span>
             </p>
             {narrowed ? (
               <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearFilters}>
@@ -382,7 +415,7 @@ export default function Upload() {
             </Table>
             {!filtered.length ? (
               <div className="px-4 py-12 text-center">
-                <p className="font-semibold">{rows.length ? "No days match these filters" : "No data saved yet"}</p>
+                <p className="font-semibold">{rows.length ? "No records match these filters" : "No data saved yet"}</p>
                 <p className="mt-1 text-sm text-muted-foreground">{rows.length ? "" : "Upload files above."}</p>
                 {rows.length ? (
                   <Button variant="outline" className="mt-4" onClick={clearFilters}>
@@ -392,7 +425,7 @@ export default function Upload() {
               </div>
             ) : null}
           </div>
-          <TablePagination view={view} noun="days" note="Loaded means the file for that source is in. Channels is optional. Hover an outlet to see the files that made the day." />
+          <TablePagination view={view} noun="outlet days" note="Each row is one outlet on one day. Loaded means the file for that source is in. Channels is optional. Hover an outlet to see the files that made the day." />
         </Card>
       </section>
     </>

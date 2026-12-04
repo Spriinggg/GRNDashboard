@@ -10,6 +10,8 @@ import type { DateSpan, Dow } from "@/lib/date-span";
 import { outletLocations } from "@/lib/outlet-locations";
 import type { Region } from "@/lib/outlet-locations";
 import type { Store } from "@/lib/types";
+import { addExtreme, emptyExtreme } from "@/lib/variance-guard";
+import type { ExtremeTally } from "@/lib/variance-guard";
 
 export type RItem = { code: string; name: string; cat: string; uom: string };
 export type ROutlet = { ok: string; name: string; area: string; region: Region | null };
@@ -35,12 +37,15 @@ export type RealGrid = {
   sales: number[]; // sales of each outlet over the dates
   fc: { sales: number[]; actual: number[]; ideal: number[] }; // food cost of the days that have both the sales and the movement file
   trust: RTrust[];
+  extreme: ExtremeTally; // lines left out because they were RM 1,000 or more away in one day (only when a limit was given)
 };
 
 const place = new Map(outletLocations.map((l) => [norm(l.name), l]));
 
 // `rows` is the list from dayRows (one per outlet and day that has any file). Only days inside the dates and weekdays chosen are used.
-export function buildRealGrid(rows: DayRow[], store: Store, span: DateSpan, dow: Dow): RealGrid {
+// `hide`: the counts that look like data entry mistakes ("outlet|item|day" keys, see lib/anomaly-lines). By default every count is in the figures.
+// Give the keys to leave those counts out of the figures; they are then tallied in `extreme` so they can still be shown.
+export function buildRealGrid(rows: DayRow[], store: Store, span: DateSpan, dow: Dow, hide?: Set<string>): RealGrid {
   const scoped = rows.filter((r) => r.iso && inFilter(r.iso, span, dow) && (SHOW_SAMPLE || !r.sample));
 
   const days: RDay[] = [...new Map(scoped.map((r) => [r.iso, r.date])).entries()]
@@ -57,6 +62,7 @@ export function buildRealGrid(rows: DayRow[], store: Store, span: DateSpan, dow:
   const cellMap = new Map<string, { o: number; code: string; vals: (number | null)[]; sys: number; phys: number; varq: number; lastDay: number }>();
   const daySales = outlets.map(() => days.map(() => 0));
   const fc = { sales: outlets.map(() => 0), actual: outlets.map(() => 0), ideal: outlets.map(() => 0) };
+  const extreme = emptyExtreme();
 
   for (const r of scoped) {
     const x = store[r.key];
@@ -72,6 +78,10 @@ export function buildRealGrid(rows: DayRow[], store: Store, span: DateSpan, dow:
     }
     for (const it of x.items ?? []) {
       if (!itemMap.has(it.code)) itemMap.set(it.code, { code: it.code, name: it.name, cat: it.cat, uom: it.uom });
+      if (hide?.has(`${outlets[o].ok}|${it.code}|${r.iso}`)) {
+        addExtreme(extreme, { outlet: outlets[o].name, ok: outlets[o].ok, item: it.name, code: it.code, iso: r.iso, rm: it.varrm });
+        continue;
+      }
       const key = `${o}|${it.code}`;
       let c = cellMap.get(key);
       if (!c) cellMap.set(key, (c = { o, code: it.code, vals: days.map(() => null), sys: 0, phys: 0, varq: 0, lastDay: -1 }));
@@ -106,5 +116,5 @@ export function buildRealGrid(rows: DayRow[], store: Store, span: DateSpan, dow:
     if (r.complete) t.complete++;
   }
 
-  return { days, outlets, items, cells, daySales, sales: daySales.map((d) => d.reduce((s, v) => s + v, 0)), fc, trust };
+  return { days, outlets, items, cells, daySales, sales: daySales.map((d) => d.reduce((s, v) => s + v, 0)), fc, trust, extreme };
 }

@@ -50,7 +50,7 @@ export function ingestAppOrders(store: Store, R: Row[]): string[] {
     const ch = (d.channels = d.channels || {});
     ch.app = f.app;          // replace, not add on top of a previous upload
     ch.appOrders = f.orders;
-    keys.push(key);
+    if (store[key]) keys.push(key); // a store that is not an HQ outlet is not kept
   }
   return keys;
 }
@@ -165,5 +165,5 @@ export function ingestGrn(store: Store, g: Grn): string | null {
   const d = ensure(store, key, g.storage, g.date);
   d.grns = d.grns || [];
   if (!d.grns.some((x) => x.no === g.no)) d.grns.push(g);
-  return key;
+  return store[key] ? key : null; // null also when the storage is not an HQ outlet
 }

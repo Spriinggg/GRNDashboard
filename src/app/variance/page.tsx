@@ -8,10 +8,12 @@ import type { DatePreset } from "@/components/date-range-filter";
 import { fmtDelta } from "@/components/drill-chart";
 import { FilterSelect } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
+import { AnomalyExplorer } from "@/components/anomaly-explorer";
+import { AnomalyNote } from "@/components/anomaly-note";
+import { OutletCoverage } from "@/components/outlet-coverage";
 import { PageHeader } from "@/components/page-header";
 import { Chip, FilterBar, FilterSearch } from "@/components/sales-ui";
 import { SortHead, TablePagination } from "@/components/table-parts";
-import { VarianceViews } from "@/components/variance-views";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
@@ -19,12 +21,19 @@ import { DayTrend, ShortBars } from "@/components/variance-charts";
 import type { DayPoint, ShortRow } from "@/components/variance-charts";
 import { useTableView } from "@/hooks/use-table-view";
 import { signTone } from "@/lib/calc";
+import { dayBars } from "@/lib/anomaly";
 import { dayRows } from "@/lib/checks";
-import { NO_SPAN, dowText, fromIso, isOpen, spanText, toIso } from "@/lib/date-span";
+import { coverageOf } from "@/lib/coverage";
+import { WAITING_OUTLETS } from "@/lib/hq-outlets";
+import { NO_SPAN, datePresets, dowText, fromIso, inFilter, isOpen, spanText, toIso, todaySpan } from "@/lib/date-span";
+import { addDaysIso, todayIso } from "@/lib/today";
 import type { DateSpan, Dow } from "@/lib/date-span";
-import { REGION_LABEL } from "@/lib/outlet-locations";
+import { REGION_LABEL, outletLocations } from "@/lib/outlet-locations";
 import type { Region } from "@/lib/outlet-locations";
 import { buildRealGrid } from "@/lib/variance-real";
+import { anomaliesOf, anomalyKey } from "@/lib/anomaly-lines";
+import { REASONS } from "@/lib/anomaly-detect";
+import type { Reason } from "@/lib/anomaly-detect";
 import type { RCell, RealGrid } from "@/lib/variance-real";
 import { CRIT_RM, PATTERN_LABEL, SHORT_RM } from "@/lib/variance-mock";
 import type { Pattern } from "@/lib/variance-mock";
@@ -69,7 +78,7 @@ function PatternMark({ p }: { p: Pattern }) {
 
 export default function FoodVariance() {
   const { store, grnDocs, bounds, ensureRange } = useData();
-  const [span, setSpan] = useState<DateSpan>(NO_SPAN);
+  const [span, setSpan] = useState<DateSpan>(todaySpan);
   const [dow, setDow] = useState<Dow>("all");
   const [region, setRegion] = useState<"all" | Region>("all");
   const [cat, setCat] = useState("all");
@@ -84,12 +93,31 @@ export default function FoodVariance() {
   const prevSpan = useMemo(() => previousSpan(span), [span]);
   // Days older than the first week load when their dates are asked for. The days before the dates are loaded too, for the comparison.
   useEffect(() => {
-    void ensureRange(prevSpan ? { from: prevSpan.from, to: span.to } : span);
+    // Two weeks either side too, so a count that is undone by another just outside the dates is still found.
+    const from = prevSpan ? prevSpan.from : span.from;
+    void ensureRange({ from: from ? addDaysIso(from, -14) : "", to: span.to ? addDaysIso(span.to, 14) : "" });
   }, [ensureRange, span, prevSpan]);
 
   const rows = useMemo(() => dayRows(store, grnDocs), [store, grnDocs]);
+  // Counts that look like data entry mistakes are flagged. They always stay in the data and in every figure; nothing is hidden or removed.
+  const anomalies = useMemo(() => anomaliesOf(store), [store]);
+  const flagged = useMemo(() => anomalies.filter((a) => inFilter(a.iso, span, dow)), [anomalies, span, dow]);
+  const allKeys = useMemo(() => new Set(anomalies.map(anomalyKey)), [anomalies]);
   const grid = useMemo(() => buildRealGrid(rows, store, span, dow), [rows, store, span, dow]);
   const prevGrid = useMemo(() => (prevSpan ? buildRealGrid(rows, store, prevSpan, dow) : null), [rows, store, prevSpan, dow]);
+  // The chart only draws the flagged counts apart from the others. The figures above always include all of them.
+  const chartGrid = useMemo(() => buildRealGrid(rows, store, span, dow, allKeys), [rows, store, span, dow, allKeys]);
+  const anomalyBars = useMemo(() => dayBars(chartGrid.days.map((d) => d.iso), chartGrid.cells.map((c) => c.vals), flagged), [chartGrid, flagged]);
+  const flaggedStats = useMemo(() => {
+    const byReason = Object.fromEntries(REASONS.map((r) => [r, 0])) as Record<Reason, number>;
+    let short = 0, over = 0;
+    for (const a of flagged) {
+      if (a.rm < 0) short -= a.rm;
+      else over += a.rm;
+      for (const r of a.reasons) byReason[r]++;
+    }
+    return { short, over, byReason };
+  }, [flagged]);
 
   const needle = q.trim().toLowerCase();
   const keepCell = (g: RealGrid, c: RCell) => {
@@ -100,6 +128,11 @@ export default function FoodVariance() {
   const inSel = (g: RealGrid, c: RCell) => (selO === null || g.outlets[c.o].ok === selO) && (selI === null || g.items[c.i].code === selI);
   const base = useMemo(() => grid.cells.filter((c) => keepCell(grid, c)), [grid, region, cat, needle]); // eslint-disable-line react-hooks/exhaustive-deps
   const focus = useMemo(() => base.filter((c) => inSel(grid, c)), [base, grid, selO, selI]); // eslint-disable-line react-hooks/exhaustive-deps
+  // All 46 HQ outlets, whether or not they have a stock count in these dates. The region and search above narrow the list too.
+  const coverage = useMemo(() => {
+    const list = coverageOf(outletLocations, rows.map((r) => ({ ok: r.ok, iso: r.iso, counted: r.counted })), { inSpan: (iso) => inFilter(iso, span, dow), waiting: WAITING_OUTLETS });
+    return list.filter((c) => (region === "all" || c.region === region) && (!needle || `${c.name} ${c.area}`.toLowerCase().includes(needle)));
+  }, [rows, span, dow, region, needle]);
   const prevShort = useMemo(() => (prevGrid ? prevGrid.cells.filter((c) => keepCell(prevGrid, c) && inSel(prevGrid, c)).reduce((s, c) => s + c.short, 0) : 0), [prevGrid, region, cat, needle, selO, selI]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selOi = selO === null ? -1 : grid.outlets.findIndex((o) => o.ok === selO);
@@ -255,20 +288,13 @@ export default function FoodVariance() {
   // The calendar reaches every saved day, not only the ones loaded so far.
   const dates = rows.map((r) => r.iso).filter(Boolean).sort();
   const min = bounds ? fromIso(bounds.min) : dates.length ? fromIso(dates[0]) : new Date(2026, 0, 1);
-  const max = bounds ? fromIso(bounds.max) : dates.length ? fromIso(dates[dates.length - 1]) : new Date(2026, 11, 31);
-  const isoMax = toIso(max);
-  const presets: DatePreset[] = [
-    { key: "all", label: "All", span: NO_SPAN },
-    { key: "latest", label: "Latest day", span: { from: isoMax, to: isoMax } },
-    { key: "d7", label: "Last 7 days", span: { from: toIso(new Date(max.getFullYear(), max.getMonth(), max.getDate() - 6)), to: isoMax } },
-    { key: "mtd", label: "This month", span: { from: toIso(new Date(max.getFullYear(), max.getMonth(), 1)), to: isoMax } },
-  ];
+  const max = fromIso(todayIso()); // the calendar runs up to today, even before today's files are uploaded
+  const presets: DatePreset[] = datePresets();
   const catOptions = [{ value: "all", label: "All" }, ...[...new Set(grid.items.map((it) => it.cat))].sort().map((c) => ({ value: c, label: cap(c) }))];
 
   const header = (
     <>
       <PageHeader title="Food variance" subtitle={<span className="text-base">What the count found against what the system expects, across the outlets. Click an outlet or an item to look at it.</span>} />
-      <VarianceViews current="/variance" />
     </>
   );
 
@@ -312,6 +338,7 @@ export default function FoodVariance() {
             </div>
           </div>
         </Card>
+        <OutletCoverage rows={coverage} periodLabel={isOpen(span) ? "all loaded days" : spanText(span)} />
       </>
     );
   }
@@ -327,7 +354,7 @@ export default function FoodVariance() {
           columns={4}
           stacked
           kpis={[
-            { key: "short", count: rm(short), label: `short${shortDelta !== null ? ` · ${fmtDelta(shortDelta)} vs ${prevLabel}` : ""}`, note: `The value of what the count found under what the system expects, ${periodLabel}, ${scope}. Counted days only.` },
+            { key: "short", count: rm(short), label: `short${shortDelta !== null ? ` · ${fmtDelta(shortDelta)} vs ${prevLabel}` : ""}`, note: `How it is worked out: for each counted day, each item the count found under what the system expects is valued at its cost, and every one of those gaps is added up over ${periodLabel}, ${scope}. Stock that stays missing is counted again on every day it is counted, so over many days this is much more than what was really lost. Net variance is the closer figure.` },
             { key: "net", count: signed(net), label: "net variance · after what was over", note: "Short less over. This is what the stock is really down by.", sign: net },
             { key: "repeat", count: String(repeat), label: `repeated shortages · of ${focus.length} pairs`, note: `An outlet and item that was short by ${rm(SHORT_RM)} or more on at least 3 days and on at least 40% of the days counted. One bad count is likely a mistake, many are likely a loss.`, tone: repeat ? "danger" : undefined },
             hasFc
@@ -336,6 +363,19 @@ export default function FoodVariance() {
           ]}
         />
       </section>
+
+      {flagged.length > 0 ? (
+        <Card className="gap-0 p-0 shadow-sm">
+          <section aria-label="Flagged counts" className="grid lg:grid-cols-12">
+            <div className="border-b p-6 lg:col-span-4 lg:border-r lg:border-b-0">
+              <AnomalyNote count={flagged.length} short={flaggedStats.short} over={flaggedStats.over} byReason={flaggedStats.byReason} href="/variance/anomalies" />
+            </div>
+            <div className="min-w-0 p-6 lg:col-span-8">
+              <AnomalyExplorer bars={anomalyBars} lines={flagged} periodLabel={periodLabel} />
+            </div>
+          </section>
+        </Card>
+      ) : null}
 
       <Card className="gap-0 p-0 shadow-sm">
         <section aria-label="Outlets and items" className="grid lg:grid-cols-12">
@@ -487,6 +527,8 @@ export default function FoodVariance() {
         </div>
         <TablePagination view={tv} noun="pairs" note={`Short is a day ${rm(SHORT_RM)} or more under what the system expects. Repeated is short on at least 3 days and at least 40% of the days counted.`} />
       </Card>
+
+      <OutletCoverage rows={coverage} periodLabel={periodLabel} />
 
       <Card className="gap-1 p-6 shadow-sm">
         <h2 className="text-base font-semibold">Why it happened</h2>

@@ -1,12 +1,14 @@
 "use client";
 
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, Clock } from "lucide-react";
 import { useState } from "react";
 import type { DateRange } from "react-day-picker";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
+import { useTimeRange } from "@/components/time-range-provider";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { NO_SPAN, dowText, fromIso, formatDate, isOpen, spanText, toIso, type DateSpan, type Dow } from "@/lib/date-span";
+import { FULL_DAY, hourLabel, isFullDay, makeRange, timeText } from "@/lib/time-range";
 import { cn } from "@/lib/utils";
 
 const fmt = (d: Date) => formatDate(toIso(d));
@@ -37,6 +39,7 @@ export function DateRangeFilter({
   dow = "all",
   onDowChange,
   presets,
+  hourly = false,
 }: {
   label: string;
   value: DateSpan;
@@ -47,13 +50,17 @@ export function DateRangeFilter({
   dow?: Dow;
   onDowChange?: (dow: Dow) => void;
   presets?: DatePreset[];
+  /** True on a page that has figures for each hour, so the time of day changes what it shows. Other pages keep daily figures. */
+  hourly?: boolean;
 }) {
+  const { range: hours, setRange: setHours } = useTimeRange();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<DateRange | undefined>(undefined);
   const [month, setMonth] = useState<Date>(max);
-  const on = !isOpen(value) || dow !== "all";
+  const timeOn = hourly && !isFullDay(hours);
+  const on = !isOpen(value) || dow !== "all" || timeOn;
   const presetOn = (p: DatePreset) => p.span.from === value.from && p.span.to === value.to;
-  const triggerText = [isOpen(value) ? (dow === "all" ? "Any" : "Any date") : spanText(value), dow !== "all" ? dowText(dow) : ""].filter(Boolean).join(" · ");
+  const triggerText = [isOpen(value) ? (dow === "all" ? "Any" : "Any date") : spanText(value), dow !== "all" ? dowText(dow) : "", timeOn ? timeText(hours) : ""].filter(Boolean).join(" · ");
 
   function handleOpenChange(next: boolean) {
     if (next) {
@@ -123,6 +130,47 @@ export function DateRangeFilter({
             ))}
           </div>
         ) : null}
+        <fieldset className="flex flex-col gap-2 rounded-lg border p-3">
+          <legend className="flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
+            <Clock className="size-3.5" aria-hidden /> Time of day, 24-hour
+          </legend>
+          <div className="flex items-center gap-2 text-sm">
+            <label className="flex flex-1 flex-col gap-1 text-xs text-muted-foreground">
+              From
+              <select
+                value={hours.from}
+                onChange={(e) => setHours(makeRange(+e.target.value, hours.to))}
+                className="h-8 rounded-md border bg-card px-2 text-sm text-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {Array.from({ length: 24 }, (_, h) => (
+                  <option key={h} value={h}>
+                    {hourLabel(h)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-1 flex-col gap-1 text-xs text-muted-foreground">
+              To
+              <select
+                value={hours.to}
+                onChange={(e) => setHours(makeRange(hours.from, +e.target.value))}
+                className="h-8 rounded-md border bg-card px-2 text-sm text-foreground tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {Array.from({ length: 24 }, (_, i) => i + 1).map((h) => (
+                  <option key={h} value={h} disabled={h <= hours.from}>
+                    {hourLabel(h)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button variant="ghost" size="sm" className="mt-4 text-muted-foreground" disabled={isFullDay(hours)} onClick={() => setHours(FULL_DAY)}>
+              All day
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {hourly ? "Applies to the figures for each hour on this page." : "The figures on this page are daily, so the time of day does not change them here. Pages with hourly figures use it."}
+          </p>
+        </fieldset>
         <Calendar
           mode="range"
           selected={draft}
@@ -151,6 +199,7 @@ export function DateRangeFilter({
               onClick={() => {
                 onChange(NO_SPAN);
                 onDowChange?.("all");
+                setHours(FULL_DAY);
                 setDraft(undefined);
                 setOpen(false);
               }}

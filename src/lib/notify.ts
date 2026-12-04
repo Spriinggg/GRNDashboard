@@ -1,5 +1,6 @@
 import Swal from "sweetalert2";
 import { toast } from "sonner";
+import type { Report } from "@/lib/upload-report";
 
 // How the app talks to the person. Two tools, each with one job:
 //  - a toast (Sonner) for something that happened and needs no answer: saved, added, deleted, or a small failure.
@@ -63,6 +64,54 @@ export function errorDialog(o: DialogBase & { items?: DialogItem[]; detail?: str
     buttonsStyling: false,
     customClass: classes,
   });
+}
+
+// The result of an upload, file by file: a green row for a file that was added, a yellow row for one that was added with something to
+// check, a red row for one that was not added and why. It is shown only when something is not plainly added.
+const STATUS = {
+  added: { icon: "&#10003;", color: "var(--success)", label: "added" },
+  warning: { icon: "!", color: "var(--warning)", label: "added, check" },
+  failed: { icon: "&times;", color: "var(--danger)", label: "not added" },
+} as const;
+export function uploadResultDialog(r: Report) {
+  const total = r.rows.length;
+  const chip = (n: number, text: string, bg: string, fg: string) => (n ? `<span style="display:inline-block;padding:2px 10px;border-radius:8px;font-size:12px;background:${bg};color:${fg}">${n} ${text}</span>` : "");
+  const chips = [chip(r.counts.added, "added", "var(--success-soft)", "var(--success)"), chip(r.counts.warning, "added, check", "var(--warning-soft)", "var(--foreground)"), chip(r.counts.failed, "not added", "var(--danger-soft)", "var(--danger)")].join(" ");
+  const row = (f: Report["rows"][number]) => {
+    const st = STATUS[f.status];
+    const what = f.status === "failed" ? "" : [f.kind, f.days ? `${f.days} outlet ${f.days === 1 ? "day" : "days"}` : ""].filter(Boolean).join(" · ");
+    return `<li style="display:flex;gap:.6rem;padding:.55rem 0;border-top:1px solid var(--border);text-align:left"><span aria-hidden="true" style="flex:none;width:1.25rem;height:1.25rem;border-radius:50%;border:2px solid ${st.color};color:${st.color};font-size:.7rem;font-weight:700;display:flex;align-items:center;justify-content:center">${st.icon}</span><span style="min-width:0"><b style="color:var(--foreground);word-break:break-all;font-weight:500"><span class="sr-only">${st.label}: </span>${escapeHtml(f.name)}</b>${what ? `<br><span>${escapeHtml(what)}</span>` : ""}${f.detail ? `<br><span>${escapeHtml(f.detail)}</span>` : ""}</span></li>`;
+  };
+  const extra = r.extra.map((n) => `<li style="display:flex;gap:.6rem;padding:.55rem 0;border-top:1px solid var(--border);text-align:left"><span aria-hidden="true" style="flex:none;width:1.25rem;height:1.25rem;border-radius:50%;border:2px solid var(--warning);color:var(--warning);font-size:.7rem;font-weight:700;display:flex;align-items:center;justify-content:center">!</span><span style="min-width:0"><b style="color:var(--foreground);font-weight:500">${escapeHtml(n.name)}</b><br><span>${escapeHtml(n.detail)}</span></span></li>`).join("");
+  const added = r.counts.added + r.counts.warning;
+  return Swal.fire({
+    titleText: r.allFailed ? (total === 1 ? "This file could not be read" : `None of the ${total} files could be read`) : "Upload finished",
+    html: `<p style="margin:0">${r.allFailed ? "Nothing was added." : `${total} ${total === 1 ? "file" : "files"} read. ${added} ${added === 1 ? "was" : "were"} added.`}</p><div style="display:flex;gap:.4rem;flex-wrap:wrap;justify-content:center;margin-top:.6rem">${chips}</div><ul style="margin:.6rem 0 0;padding:0;list-style:none;max-height:18rem;overflow:auto">${r.rows.map(row).join("")}${extra}</ul>`,
+    icon: r.allFailed ? "error" : r.counts.failed || r.counts.warning || r.extra.length ? "warning" : "success",
+    iconColor: r.allFailed ? tone.error : tone.warning,
+    confirmButtonText: "OK",
+    buttonsStyling: false,
+    customClass: classes,
+    width: "36rem",
+  });
+}
+
+// The files were read but could not be saved. The person can try the save again without choosing the files again.
+export async function saveFailedDialog(o: { text: string; detail: string }): Promise<boolean> {
+  const r = await Swal.fire({
+    titleText: "Read, but not saved",
+    text: `${o.text} Your files are shown on this page for now, but they will be lost if you close the tab.`,
+    icon: "error",
+    iconColor: tone.error,
+    showCancelButton: true,
+    confirmButtonText: "Try saving again",
+    cancelButtonText: "Close",
+    reverseButtons: true,
+    buttonsStyling: false,
+    customClass: classes,
+    footer: o.detail ? escapeHtml(o.detail) : undefined,
+  });
+  return r.isConfirmed;
 }
 
 export type Friendly = { title: string; text: string; detail: string };

@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { useTableView } from "@/hooks/use-table-view";
-import { PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, periodKeyOfSpan, periodOf, spanOfRanges } from "@/lib/overview-mock";
+import { DEFAULT_PERIOD, PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, periodKeyOfSpan, periodOf, spanOfRanges } from "@/lib/overview-mock";
 import type { PeriodKey } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 import { BASIS_LABEL, costOf, grossOf, marginOf, pnlOne, pnlView } from "@/lib/pnl-mock";
@@ -49,7 +49,7 @@ const BASIS_OPTIONS: { value: Basis; label: string }[] = [
 ];
 
 function ProfitAndLoss() {
-  const [period, setPeriod] = useState<PeriodKey>("mtd");
+  const [period, setPeriod] = useState<PeriodKey>(DEFAULT_PERIOD);
   const [region, setRegion] = useState<"all" | Region>("all");
   const [q, setQ] = useState("");
   const [basis, setBasis] = useState<Basis>("used");
@@ -149,7 +149,7 @@ function ProfitAndLoss() {
   });
 
   const reset = () => {
-    setPeriod("mtd");
+    setPeriod(DEFAULT_PERIOD);
     setRegion("all");
     setQ("");
     setBasis("used");
@@ -195,7 +195,7 @@ function ProfitAndLoss() {
 
       <FilterBar
         active={[
-          ...(period !== "mtd" ? [{ key: "period", label: `Dates: ${pd.label}`, onClear: () => setPeriod("mtd") }] : []),
+          ...(period !== DEFAULT_PERIOD ? [{ key: "period", label: `Dates: ${pd.label}`, onClear: () => setPeriod(DEFAULT_PERIOD) }] : []),
           ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
           ...(q ? [{ key: "q", label: `Outlet: “${q}”`, onClear: () => setQ("") }] : []),
           ...(basis !== "used" ? [{ key: "basis", label: `Cost of food: ${BASIS_LABEL[basis]}`, onClear: () => setBasis("used") }] : []),
@@ -204,7 +204,7 @@ function ProfitAndLoss() {
         summary={`${outlet ? outlet : `${view.rows.length} outlets`} · ${pd.label} · cost of food is ${BASIS_LABEL[basis].toLowerCase()}`}
       >
         <FilterSearch value={q} onChange={setQ} placeholder="Search outlets" />
-        <DateRangeFilter label="Dates" value={spanOfRanges(pd.ranges)} onChange={(s) => setPeriod(isOpen(s) ? "mtd" : periodKeyOfSpan(s))} min={PERIOD_MIN} max={PERIOD_MAX} presets={PERIOD_PRESETS} />
+        <DateRangeFilter label="Dates" value={spanOfRanges(pd.ranges)} onChange={(s) => setPeriod(isOpen(s) ? DEFAULT_PERIOD : periodKeyOfSpan(s))} min={PERIOD_MIN} max={PERIOD_MAX} presets={PERIOD_PRESETS} />
         <FilterSelect boxed label="Region" value={region} onChange={(v) => setRegion(v as "all" | Region)} options={[{ value: "all", label: "All regions" }, ...(Object.keys(REGION_LABEL) as Region[]).map((r) => ({ value: r, label: REGION_LABEL[r] }))]} />
         <FilterSelect boxed label="Cost of food" value={basis} onChange={setBasis} options={BASIS_OPTIONS} />
       </FilterBar>
