@@ -20,10 +20,12 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { DERIVED_LABEL, derivedRatio, deriveRowsFor } from "@/lib/channel-mock";
 import type { Derived } from "@/lib/channel-mock";
-import { IDEAL_FC, LAST_M, MONTHS, OUTLETS, PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, YEAR, dayLong, lastDay, monthRows, networkRows, outletRows, periodKeyOfSpan, periodOf, realHourRows, spanOfRanges, trendRows } from "@/lib/overview-mock";
+import { DEFAULT_PERIOD, IDEAL_FC, LAST_M, MONTHS, OUTLETS, PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, YEAR, dayLong, lastDay, monthRows, networkRows, outletRows, periodKeyOfSpan, periodOf, realHourRows, spanOfRanges, trendRows } from "@/lib/overview-mock";
 import type { Level, Metric, PeriodKey, Range, Row, TrendPoint } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 import { isOpen } from "@/lib/date-span";
+import { useTimeRange } from "@/components/time-range-provider";
+import { hourIn, isFullDay, timeText } from "@/lib/time-range";
 import { cn } from "@/lib/utils";
 
 type Path = { outlet?: string; month?: number; day?: number };
@@ -99,7 +101,7 @@ function Fcost({ v }: { v: number | null }) {
 
 function SalesByOutlet() {
   const [measure, setMeasure] = useState<Measure>("sales");
-  const [period, setPeriod] = useState<PeriodKey>("mtd");
+  const [period, setPeriod] = useState<PeriodKey>(DEFAULT_PERIOD);
   const [region, setRegion] = useState<"all" | Region>("all");
   const [q, setQ] = useState("");
   const [perf, setPerf] = useState<Perf>("all");
@@ -112,6 +114,7 @@ function SalesByOutlet() {
   const [tchange, setTchange] = useState<TChange>("all");
   const [tvs, setTvs] = useState<TVs>("all");
 
+  const { range: hoursChosen } = useTimeRange(); // the hours of a day are narrowed to the time of day chosen in the date filter
   const level: Level = path.day !== undefined ? "day" : path.month !== undefined ? "month" : path.outlet ? "outlet" : "network";
   const depth = ["network", "outlet", "month", "day"].indexOf(level);
   // The hour level has one figure only: net sales of the Grab, Shopee and FoodPanda orders, the only files that give a time of day.
@@ -139,8 +142,8 @@ function SalesByOutlet() {
     if (level === "network") return network;
     if (level === "outlet") return withKind(outletRows(path.outlet!, metric), kind, (r) => derivedRatio(path.outlet!, [[+r.key, 1, lastDay(+r.key)]], kind!));
     if (level === "month") return withKind(monthRows(path.outlet!, path.month!, metric), kind, (r) => derivedRatio(path.outlet!, [[path.month!, +r.key, +r.key]], kind!));
-    return realHourRows(path.outlet!, path.month!, path.day!);
-  }, [level, network, metric, kind, path]);
+    return realHourRows(path.outlet!, path.month!, path.day!).filter((r) => hourIn(+r.key, hoursChosen));
+  }, [level, network, metric, kind, path, hoursChosen]);
 
   // Sorting and paging for the breakdown table. Without a sort the rows keep their order (largest first, or in time).
   // The table has its own search and filters, on top of the ones at the head of the page.
@@ -214,7 +217,7 @@ function SalesByOutlet() {
   const dScope = level === "network" ? `${region === "all" ? "All outlets" : REGION_LABEL[region]}, ${pd.label}${network.length < base.length ? `, ${network.length} outlets` : ""}` : level === "outlet" ? `${path.outlet}, ${pd.label}` : level === "month" ? `${path.outlet}, ${MONTHS[path.month!]} ${YEAR}` : `${path.outlet}, ${dayLong(path.month!, path.day!)}`;
 
   const reset = () => {
-    setPeriod("mtd");
+    setPeriod(DEFAULT_PERIOD);
     setRegion("all");
     setQ("");
     setPerf("all");
@@ -327,8 +330,16 @@ function SalesByOutlet() {
 
       {level === "network" ? (
         <FilterBar
+          more={
+            <>
+          <FilterSelect boxed label="Ranking" value={perf} onChange={setPerf} options={PERF} />
+          <FilterSelect boxed label="Food cost" value={fc} onChange={setFc} options={FC} />
+          <FilterSelect boxed label="Measure" value={measure} onChange={setMeasure} options={MEASURE} />
+            </>
+          }
+          moreActive={(perf !== "all" ? 1 : 0) + (fc !== "all" ? 1 : 0)}
           active={[
-            ...(period !== "mtd" ? [{ key: "period", label: `Dates: ${pd.label}`, onClear: () => setPeriod("mtd") }] : []),
+            ...(period !== DEFAULT_PERIOD ? [{ key: "period", label: `Dates: ${pd.label}`, onClear: () => setPeriod(DEFAULT_PERIOD) }] : []),
             ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
             ...(perf !== "all" ? [{ key: "perf", label: `Ranking: ${PERF.find((p) => p.value === perf)!.label}`, onClear: () => setPerf("all") }] : []),
             ...(fc !== "all" ? [{ key: "fc", label: `Food cost: over ideal`, onClear: () => setFc("all") }] : []),
@@ -338,11 +349,8 @@ function SalesByOutlet() {
           summary={`Showing ${rows.length} of ${OUTLETS.length} outlets · ${pd.label}`}
         >
           <FilterSearch value={q} onChange={setQ} placeholder="Search outlets" />
-          <DateRangeFilter label="Dates" value={spanOfRanges(pd.ranges)} onChange={(s) => setPeriod(isOpen(s) ? "mtd" : periodKeyOfSpan(s))} min={PERIOD_MIN} max={PERIOD_MAX} presets={PERIOD_PRESETS} />
+          <DateRangeFilter hourly label="Dates" value={spanOfRanges(pd.ranges)} onChange={(s) => setPeriod(isOpen(s) ? DEFAULT_PERIOD : periodKeyOfSpan(s))} min={PERIOD_MIN} max={PERIOD_MAX} presets={PERIOD_PRESETS} />
           <FilterSelect boxed label="Region" value={region} onChange={(v) => setRegion(v as "all" | Region)} options={[{ value: "all", label: "All regions" }, ...(Object.keys(REGION_LABEL) as Region[]).map((r) => ({ value: r, label: REGION_LABEL[r] }))]} />
-          <FilterSelect boxed label="Ranking" value={perf} onChange={setPerf} options={PERF} />
-          <FilterSelect boxed label="Food cost" value={fc} onChange={setFc} options={FC} />
-          <FilterSelect boxed label="Measure" value={measure} onChange={setMeasure} options={MEASURE} />
         </FilterBar>
       ) : null}
 
@@ -442,7 +450,11 @@ function SalesByOutlet() {
               {hint}
             </p>
           </div>
-          {atHour && !rows.length ? (
+          {atHour && !rows.length && !isFullDay(hoursChosen) ? (
+            <p className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">
+              No order falls between {timeText(hoursChosen)} on this day. Change the time of day in the date filter, or choose All day.
+            </p>
+          ) : atHour && !rows.length ? (
             <p className="rounded-lg bg-muted p-4 text-sm text-muted-foreground">
               No Grab, Shopee or FoodPanda order with a time of day is saved for this day. A Grab, Shopee or FoodPanda file uploaded before hours were kept has none, so upload it again. Walk-in and App sales have no time in their files, so they are never shown by hour.
             </p>

@@ -6,17 +6,20 @@ import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatDate, fromIso, toIso } from "@/lib/date-span";
+import { todayIso } from "@/lib/today";
 import { cn } from "@/lib/utils";
 
-// A calendar to pick one day, for a page that is about a single day. Only the days in `available` (YYYY-MM-DD) can be picked, so the
-// calendar also shows which days have data. The look is the same as the date filter of the other pages.
+// A calendar to pick one day, for a page that is about a single day. Any day up to today can be picked, the days in `available`
+// (YYYY-MM-DD) are the ones that have data and are shown in bold, so a day without a count says so on the page instead of being locked. The look is the same as the date filter of the other pages.
 export function DayPicker({ label, value, available, onChange, className }: { label: string; value: string; available: string[]; onChange: (iso: string) => void; className?: string }) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState<Date | undefined>(undefined);
   const have = useMemo(() => new Set(available), [available]);
   const sorted = useMemo(() => [...available].sort(), [available]);
   const min = sorted.length ? fromIso(sorted[0]) : new Date();
-  const max = sorted.length ? fromIso(sorted[sorted.length - 1]) : new Date();
+  const today = todayIso();
+  const lastIso = sorted.length ? sorted[sorted.length - 1] : today;
+  const max = fromIso(lastIso > today ? lastIso : today);
   return (
     <Popover
       open={open}
@@ -53,13 +56,15 @@ export function DayPicker({ label, value, available, onChange, className }: { la
           captionLayout="dropdown"
           startMonth={min}
           endMonth={max}
-          disabled={(d) => !have.has(toIso(d))}
+          disabled={(d) => toIso(d) > today}
+          modifiers={{ hasData: (d) => have.has(toIso(d)) }}
+          modifiersClassNames={{ hasData: "font-bold" }}
           weekStartsOn={1}
           showOutsideDays={false}
           className="w-full p-0 [--cell-size:--spacing(9)] pointer-coarse:[--cell-size:--spacing(10)]"
           classNames={{ root: "w-full" }}
         />
-        <p className="text-xs text-muted-foreground">Only days with data can be picked. {sorted.length} {sorted.length === 1 ? "day" : "days"} for this outlet.</p>
+        <p className="text-xs text-muted-foreground">Bold days have a stock count. {sorted.length} {sorted.length === 1 ? "day" : "days"} for this outlet.</p>
       </PopoverContent>
     </Popover>
   );

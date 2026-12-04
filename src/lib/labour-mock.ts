@@ -3,7 +3,7 @@
 // the same outlets and daily sales as the other pages (overview-mock.ts). Replace the builders with queries later and
 // keep the shapes.
 import { SHOW_SAMPLE } from "@/lib/flags";
-import { DOW, LAST_D, LAST_M, MONTHS, OUTLETS, customKey, hourRows, periodOf, rnd, spanOfRanges, sumDays } from "@/lib/overview-mock";
+import { DOW, LAST_D, LAST_M, MONTHS, MTD_PREV, MTD_PREV_LABEL, OUTLETS, PM_LABEL, YESTERDAY, PM_RANGES, PPM_LABEL, PPM_RANGES, customKey, daysBackRanges, hourRows, lastDaysRanges, periodOf, rnd, spanOfRanges, sumDays } from "@/lib/overview-mock";
 import type { DateSpan } from "@/lib/date-span";
 import type { Profile, Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
@@ -27,17 +27,18 @@ export const HOURS = Array.from({ length: 13 }, (_, i) => i + 10);
 const HOUR_PLAN = [0.6, 0.6, 1, 1, 0.9, 0.7, 0.7, 0.7, 1, 1, 1, 0.9, 0.5];
 const PLAN_SUM = HOUR_PLAN.reduce((a, b) => a + b, 0);
 
-export type VPeriodKey = "d7" | "mtd" | "oct";
+export type VPeriodKey = "today" | "d7" | "mtd" | "pm";
 export type LPeriod = { key: string; label: string; prevLabel: string; ranges: Range[]; prev: Range[] };
 export const LPERIODS: LPeriod[] = [
-  { key: "d7", label: "Last 7 days", prevLabel: "the 7 days before", ranges: [[LAST_M, LAST_D - 6, LAST_D]], prev: [[LAST_M, LAST_D - 13, LAST_D - 7]] },
-  { key: "mtd", label: `Month to date (${MONTHS[LAST_M]})`, prevLabel: "same days in Oct", ranges: [[LAST_M, 1, LAST_D]], prev: [[LAST_M - 1, 1, LAST_D]] },
-  { key: "oct", label: "October 2026", prevLabel: "September", ranges: [[LAST_M - 1, 1, 31]], prev: [[LAST_M - 2, 1, 30]] },
+  { key: "today", label: `Today (${LAST_D} ${MONTHS[LAST_M]})`, prevLabel: "yesterday", ranges: [[LAST_M, LAST_D, LAST_D]], prev: YESTERDAY },
+  { key: "d7", label: "Last 7 days", prevLabel: "the 7 days before", ranges: lastDaysRanges(7), prev: daysBackRanges(13, 7) },
+  { key: "mtd", label: `Month to date (${MONTHS[LAST_M]})`, prevLabel: MTD_PREV_LABEL, ranges: [[LAST_M, 1, LAST_D]], prev: MTD_PREV },
+  { key: "pm", label: PM_LABEL, prevLabel: PPM_LABEL, ranges: PM_RANGES, prev: PPM_RANGES },
 ];
 // Dates picked on a calendar give a period of their own (see periodOf). It has no earlier period when the same number of days before would start before 1 Jan.
 const lCustom = new Map<string, LPeriod>();
 export const lPeriodOf = (key: string): LPeriod => {
-  if (!key.startsWith("c:")) return LPERIODS.find((p) => p.key === key) ?? LPERIODS[1];
+  if (!key.startsWith("c:")) return LPERIODS.find((p) => p.key === key) ?? LPERIODS[0];
   let hit = lCustom.get(key);
   if (!hit) {
     const p = periodOf(key);
@@ -169,7 +170,7 @@ export function byWeekday(g: LGrid, outlets: number[], roles: Role[] = ROLES): W
   return order.map((dow, i) => ({ label: DOW[dow], cost: t[i].cost, sales: t[i].sales, pct: t[i].sales ? (t[i].cost / t[i].sales) * 100 : 0 }));
 }
 
-export type HourPoint = { label: string; sales: number; staff: number; perStaff: number; verdict: "short" | "even" | "many" };
+export type HourPoint = { h: number; label: string; sales: number; staff: number; perStaff: number; verdict: "short" | "even" | "many" };
 const hourCache = new Map<string, number[]>();
 // The average sales in each hour of the day for one outlet over the period, the same sample hours as Sales by outlet.
 function hourSales(oi: number, ranges: Range[]): number[] {
@@ -204,5 +205,5 @@ export function byHour(g: LGrid, ranges: Range[], outlets: number[], roles: Role
   const staffPerHour = HOUR_PLAN.map((f) => ((staffHours / n) * f) / PLAN_SUM);
   const sPer = sales.map((s, i) => (staffPerHour[i] ? s / n / staffPerHour[i] : 0));
   const mean = sPer.reduce((a, b) => a + b, 0) / sPer.length || 1;
-  return HOURS.map((h, i) => ({ label: h === 12 ? "12pm" : h > 12 ? `${h - 12}pm` : `${h}am`, sales: sales[i] / n, staff: staffPerHour[i], perStaff: sPer[i], verdict: sPer[i] > mean * 1.3 ? "short" : sPer[i] < mean * 0.7 ? "many" : "even" }));
+  return HOURS.map((h, i) => ({ h, label: h === 12 ? "12pm" : h > 12 ? `${h - 12}pm` : `${h}am`, sales: sales[i] / n, staff: staffPerHour[i], perStaff: sPer[i], verdict: sPer[i] > mean * 1.3 ? "short" : sPer[i] < mean * 0.7 ? "many" : "even" }));
 }

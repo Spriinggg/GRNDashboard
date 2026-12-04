@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { DataStatus } from "@/components/data-status";
 
 const columns = [
   {
@@ -50,6 +51,7 @@ export function SiteFooter() {
         <div className="mx-auto flex w-full max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-muted-foreground md:px-6">
           <span>© 2026 US Pizza. Internal tool.</span>
           <span>Map data from OpenStreetMap. Outlet pins are approximate.</span>
+          <DataStatus />
         </div>
       </div>
     </footer>

@@ -2,7 +2,9 @@
 
 import { SHOW_SAMPLE } from "@/lib/flags";
 import Link from "next/link";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { todayIso } from "@/lib/today";
+import { formatDate } from "@/lib/date-span";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { FoodCostBars, VarianceBars } from "@/components/charts";
 import { useData } from "@/components/data-provider";
@@ -10,10 +12,10 @@ import { DayPicker } from "@/components/day-picker";
 import { FilterSearchSelect, FilterSelect } from "@/components/filter-select";
 import { ItemStatus } from "@/components/item-status";
 import { Kpis } from "@/components/kpi-strip";
+import { LoadingDays } from "@/components/loading-days";
 import { PageHeader } from "@/components/page-header";
 import { Chip, FilterBar, FilterSearch } from "@/components/sales-ui";
 import { SortHead, TablePagination } from "@/components/table-parts";
-import { VarianceViews } from "@/components/variance-views";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
@@ -27,7 +29,9 @@ import { cn } from "@/lib/utils";
 const ST_LABEL: Record<string, string> = { all: "All", flagged: "Needs checking", crit: "Critical", warn: "Short", good: "On target", info: "Surplus or over" };
 
 function DayVariance() {
-  const { cur: d, store, curO, curD, setOutlet, setDate, loadSample, setOpenCode } = useData();
+  const { store, curO, curD, setOutlet, setDate, loadSample, setOpenCode } = useData();
+  // The day this page opens on is today, as on every other page. The data's own last day is one click away when today has no count.
+  const [wantIso, setWantIso] = useState(todayIso());
   const router = useRouter();
   const path = usePathname();
   const sp = useSearchParams();
@@ -58,6 +62,13 @@ function DayVariance() {
   // The days this outlet has, as dates for the calendar, and back to the store's own text for a day picked on it.
   const dateOfIso = useMemo(() => new Map((curO ? datesFor(store, curO) : []).map((x) => [toIsoDate(x), x])), [store, curO]);
   const dayIsos = useMemo(() => [...dateOfIso.keys()], [dateOfIso]);
+  const dayKey = dateOfIso.get(wantIso);
+  const d = curO && dayKey ? (store[curO + "|" + dayKey] ?? null) : null;
+  const latestIso = [...dayIsos].sort().slice(-1)[0] ?? "";
+  // The data provider follows the day shown, so the item timeline opens on the same day.
+  useEffect(() => {
+    if (dayKey && dayKey !== curD) setDate(dayKey);
+  }, [dayKey, curD, setDate]);
 
   const items = useMemo(() => d?.items ?? [], [d]);
   // The original order is the largest shortfall first.
@@ -101,10 +112,36 @@ function DayVariance() {
     sorts: { name: (r) => r.name, sys: (r) => r.sys, phys: (r) => r.phys, varq: (r) => r.varq, value: (r) => r.varrm, status: (r) => RANK[statusOf(r)[0]] },
   });
 
+  if (curO && !d?.items && dayIsos.length) {
+    const outletName = outletOptions.find((o) => o.value === curO)?.label ?? curO;
+    return (
+      <>
+        <PageHeader title="Food variance, one day" subtitle="Every counted item against what the system expects, for one outlet and day." />
+        <LoadingDays />
+        <FilterBar active={[]} onClearAll={() => {}} summary={`${outletName} · ${formatDate(wantIso)}`}>
+          <FilterSearchSelect label="Outlet" value={curO} onChange={setOutlet} options={outletOptions} searchPlaceholder="Search outlets" />
+          <DayPicker label="Day" value={wantIso} available={dayIsos} onChange={setWantIso} />
+        </FilterBar>
+        <Card className="gap-0 p-0 shadow-sm">
+          <div className="px-4 py-12 text-center">
+            <p className="font-semibold">No stock count for {outletName} on {formatDate(wantIso)}</p>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">This page opens on today. Pick another day above, or open the latest day this outlet has.</p>
+            {latestIso ? (
+              <Button className="mt-4" onClick={() => setWantIso(latestIso)}>
+                Go to {formatDate(latestIso)}
+              </Button>
+            ) : null}
+          </div>
+        </Card>
+      </>
+    );
+  }
+
   if (!d || !d.items) {
     return (
       <>
         <PageHeader title="Food variance, one day" subtitle="Every counted item against what the system expects, for one outlet and day." />
+        <LoadingDays />
         <Card className="gap-0 p-0 shadow-sm">
           <div className="px-4 py-12 text-center">
             <p className="font-semibold">No day loaded</p>
@@ -147,7 +184,7 @@ function DayVariance() {
   return (
     <>
       <PageHeader title="Food variance, one day" subtitle={`${d.outlet} · ${fmtD(d.date)} · expected close is what Codemax holds, counted is the physical stock take`} />
-      <VarianceViews current="/variance/day" />
+      <LoadingDays />
 
       <FilterBar
         active={[
@@ -160,7 +197,7 @@ function DayVariance() {
       >
         <FilterSearch value={query} onChange={setQuery} placeholder="Search items" />
         <FilterSearchSelect label="Outlet" value={curO ?? ""} onChange={setOutlet} options={outletOptions} searchPlaceholder="Search outlets" />
-        <DayPicker label="Day" value={curD ? toIsoDate(curD) : ""} available={dayIsos} onChange={(iso) => setDate(dateOfIso.get(iso) ?? "")} />
+        <DayPicker label="Day" value={wantIso} available={dayIsos} onChange={setWantIso} />
         <FilterSelect
           boxed
           label="Status"

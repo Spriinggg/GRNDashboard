@@ -21,13 +21,14 @@ import { useTableView } from "@/hooks/use-table-view";
 import { RM, dKey, fmtD, fmtS, norm, signTone } from "@/lib/calc";
 import { dayRows } from "@/lib/checks";
 import type { DayRow } from "@/lib/checks";
-import { NO_SPAN, dowText, fromIso, inFilter, isOpen, spanText, toIso, type DateSpan, type Dow } from "@/lib/date-span";
+import { NO_SPAN, datePresets, dowText, fromIso, inFilter, isOpen, spanText, todaySpan, type DateSpan, type Dow } from "@/lib/date-span";
+import { todayIso } from "@/lib/today";
 import type { DatePreset } from "@/components/date-range-filter";
 import { outletLocations } from "@/lib/outlet-locations";
 import type { MapPin } from "@/lib/outlet-pins";
 import { cn } from "@/lib/utils";
 
-const SHOW_LABEL: Record<string, string> = { all: "All days", missing: "Something missing", ok: "Complete" };
+const SHOW_LABEL: Record<string, string> = { all: "All outlet days", missing: "Something missing", ok: "Complete" };
 type TState = "all" | "missing" | "done";
 const T_STATE: { value: TState; label: string }[] = [
   { value: "all", label: "Any" },
@@ -40,7 +41,7 @@ export default function Discipline() {
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [show, setShow] = useState("all");
-  const [span, setSpan] = useState<DateSpan>(NO_SPAN);
+  const [span, setSpan] = useState<DateSpan>(todaySpan);
   const [dow, setDow] = useState<Dow>("all");
   // Days older than the first month load when their dates are asked for. With no dates chosen every saved day is wanted.
   useEffect(() => {
@@ -131,13 +132,8 @@ export default function Discipline() {
   const dates = rows.map((r) => r.iso).filter(Boolean).sort();
   // The calendar reaches every saved day, not only the ones loaded so far.
   const min = bounds ? fromIso(bounds.min) : dates.length ? fromIso(dates[0]) : new Date(2026, 0, 1);
-  const max = bounds ? fromIso(bounds.max) : dates.length ? fromIso(dates[dates.length - 1]) : new Date(2026, 11, 31);
-  const isoMax = toIso(max);
-  const presets: DatePreset[] = [
-    { key: "all", label: "All", span: NO_SPAN },
-    { key: "latest", label: "Latest day", span: { from: isoMax, to: isoMax } },
-    { key: "d7", label: "Last 7 days", span: { from: toIso(new Date(max.getFullYear(), max.getMonth(), max.getDate() - 6)), to: isoMax } },
-  ];
+  const max = fromIso(todayIso()); // the calendar runs up to today, even before today's files are uploaded
+  const presets: DatePreset[] = datePresets();
   const tNarrowed = tq !== "" || tcount !== "all" || tgrn !== "all" || tded !== "all";
   const narrowed = show !== "all" || !isOpen(span) || dow !== "all" || picked !== "all" || q !== "" || gap !== "" || day !== "" || tNarrowed;
   const clearTable = () => {
@@ -164,7 +160,7 @@ export default function Discipline() {
 
   return (
     <>
-      <PageHeader title="Count & GRN" subtitle={`Do the outlets count daily and record goods received? · ${rows.length} outlet-days loaded`} />
+      <PageHeader title="Count & GRN" subtitle={`Do the outlets count daily and record goods received? · ${rows.length.toLocaleString("en")} outlet days loaded (one row for each outlet on each day)`} />
 
       <FilterBar
         active={[
@@ -177,7 +173,7 @@ export default function Discipline() {
           ...(q ? [{ key: "q", label: `Search: “${query.trim()}”`, onClear: () => setQuery("") }] : []),
         ]}
         onClearAll={clearAll}
-        summary={`${picked === "all" ? "all outlets" : picked} · ${isOpen(span) ? "all loaded days" : spanText(span)} · ${scoped.length} outlet days, ${missingDays} with a missing check`}
+        summary={`${picked === "all" ? "all outlets" : picked} · ${isOpen(span) ? "all loaded days" : spanText(span)} · ${scoped.length.toLocaleString("en")} outlet days over ${new Set(scoped.map((r) => r.iso)).size} calendar days, ${missingDays.toLocaleString("en")} with a missing check`}
       >
         <FilterSearch value={query} onChange={setQuery} placeholder="Search outlet or day" />
         <FilterSearchSelect label="Outlet" value={picked} onChange={setPicked} options={outletOptions} searchPlaceholder="Search outlets" />
@@ -187,7 +183,7 @@ export default function Discipline() {
           value={show}
           onChange={setShow}
           options={[
-            { value: "all", label: "All days", meta: String(scoped.length) },
+            { value: "all", label: "All outlet days", meta: String(scoped.length) },
             { value: "missing", label: "Something missing", meta: String(missingDays) },
             { value: "ok", label: "Complete", meta: String(scoped.length - missingDays) },
           ]}
@@ -202,8 +198,8 @@ export default function Discipline() {
               vertical
               label="Counting and receiving"
               kpis={[
-                { key: "missing", label: "days with a missing check", count: missingDays, note: "A day where the stock count, the GRN or the POS deductions are missing.", tone: "warning", on: show === "missing", onPick: () => toggleShow("missing") },
-                { key: "ok", label: "complete days", count: scoped.length - missingDays, note: "Stock counted, GRN posted and POS deductions present.", on: show === "ok", onPick: () => toggleShow("ok") },
+                { key: "missing", label: "outlet days with a missing check", count: missingDays, note: "A day where the stock count, the GRN or the POS deductions are missing.", tone: "warning", on: show === "missing", onPick: () => toggleShow("missing") },
+                { key: "ok", label: "complete outlet days", count: scoped.length - missingDays, note: "Stock counted, GRN posted and POS deductions present.", on: show === "ok", onPick: () => toggleShow("ok") },
                 { key: "outlets", label: `of ${nOutlets || 0} outlets with a gap`, count: outletsMissing, note: "Outlets that have at least one day with a missing check in these dates." },
               ]}
             />
@@ -215,7 +211,7 @@ export default function Discipline() {
               onSelect={(name) => setPicked((p) => (p === name ? "all" : name))}
               onClear={clearPick}
               legend={[
-                { label: "Number: days with a missing check", swatch: "figure" },
+                { label: "Number: outlet days with a missing check", swatch: "figure" },
                 { label: "Has a missing check", swatch: "hot" },
                 { label: "No data yet", swatch: "empty" },
                 { label: "Selected outlet", swatch: "selected" },
@@ -310,7 +306,7 @@ export default function Discipline() {
           <p aria-live="polite" className="text-sm">
             <span key={`${filtered.length}-${show}-${picked}`} className="animate-in fade-in duration-300">
               <b className="text-base font-semibold tabular-nums">
-                {filtered.length} {filtered.length === 1 ? "day" : "days"}
+                {filtered.length.toLocaleString("en")} {filtered.length === 1 ? "outlet day" : "outlet days"}
               </b>
             </span>
             {show !== "all" ? <span className="text-muted-foreground"> · {SHOW_LABEL[show]}</span> : null}
@@ -379,7 +375,7 @@ export default function Discipline() {
             </div>
           ) : null}
         </div>
-        <TablePagination view={view} noun="days" note="A missing count or GRN is where variance starts. Select a day with a count to open that outlet." />
+        <TablePagination view={view} noun="outlet days" note="Each row is one outlet on one day. A missing count or GRN is where variance starts. Select a day with a count to open that outlet." />
       </Card>
       <GrnCrossCheck />
     </>

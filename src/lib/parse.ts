@@ -1,6 +1,9 @@
 import * as XLSX from 'xlsx';
 import type { Day, Item, Mv, Store } from './types';
 import { S, num, norm, clean, titl } from './calc';
+import { aliasTarget } from './outlet-aliases';
+import { HQ } from './hq-outlets';
+import { reasonText, type ScopeReason } from './outlet-scope';
 
 type Row = unknown[];
 // Keys that come from uploaded files must never reach Object.prototype.
@@ -49,8 +52,25 @@ export function detect(wb: XLSX.WorkBook): 'movement' | 'stockcount' | 'sales' |
   return null;
 }
 
+// Names in a file that are not one of the 46 HQ outlets (MFM storages, test storages, closed outlets) are not kept. They are counted here
+// so the person who uploaded the file can be told which ones were left out. takeSkipped gives the list since the last call and clears it.
+const skipped = new Map<string, { reason: ScopeReason; count: number }>();
+export function takeSkipped(): { name: string; reason: string; count: number }[] {
+  const out = [...skipped.entries()].map(([name, v]) => ({ name, reason: reasonText(v.reason), count: v.count }));
+  skipped.clear();
+  return out;
+}
+
 export function ensure(store: Store, key: string, disp: unknown, date: string): Day {
-  if (!store[key]) store[key] = { ok: norm(disp), outlet: clean(disp), date, items: null, counts: {}, sales: null, mv: null, sample: false };
+  const check = HQ.check(disp);
+  if (!check.ok) {
+    // A day that is not kept: the caller can fill it in as usual, but it never reaches the store. Its key is not in the store either.
+    const name = S(disp).trim() || '(no name)';
+    const was = skipped.get(name);
+    skipped.set(name, { reason: check.reason, count: (was?.count ?? 0) + 1 });
+    return { ok: norm(disp), outlet: clean(disp), date, items: null, counts: {}, sales: null, mv: null, sample: false };
+  }
+  if (!store[key]) store[key] = { ok: norm(disp), outlet: aliasTarget(disp) ?? clean(disp), date, items: null, counts: {}, sales: null, mv: null, sample: false };
   return store[key];
 }
 
@@ -98,7 +118,7 @@ export function ingestCount(store: Store, R: Row[]): string[] {
   if (unsafe(meta.doc || '')) return [];
   d.counts[meta.doc || ''] = { doc: meta.doc || '', items };
   finishCounts(d);
-  return [key];
+  return store[key] ? [key] : []; // a store that is not an HQ outlet is not kept
 }
 
 // The flat "All Items" stock-count sheet: one row per item, with the document, branch and date as columns, covering
@@ -124,6 +144,7 @@ function ingestCountFlat(store: Store, R: Row[], hr: number): string[] {
     if (!branch || !date || unsafe(doc)) continue;
     const key = norm(branch) + '|' + date;
     const d = ensure(store, key, branch, date);
+    if (!store[key]) continue; // not an HQ outlet, so not kept
     if (!reset.has(key + '\u0000' + doc)) { d.counts[doc] = { doc, items: [] }; reset.add(key + '\u0000' + doc); }
     addCountItem(d, doc, { code, name: titl(row[cDesc]), cat: S(row[cCat]), sys: num(row[cSys]), uom: S(row[cUom]), phys: num(row[cPhys]), varq: cVarq >= 0 ? num(row[cVarq]) : 0, varrm: cVarrm >= 0 ? num(row[cVarrm]) : 0 });
     days.add(key);
@@ -181,7 +202,7 @@ export function ingestMovement(store: Store, R: Row[]): string[] {
   const keys: string[] = [];
   for (const [key, f] of fresh) {
     ensure(store, key, f.disp, f.date).mv = f.mv; // replace, so a re-upload does not stack on top of the old numbers
-    keys.push(key);
+    if (store[key]) keys.push(key);
   }
   return keys;
 }
@@ -227,7 +248,7 @@ export function ingestSales(store: Store, R: Row[]): string[] {
   const keys: string[] = [];
   for (const [key, acc] of by) {
     ensure(store, key, acc.disp, acc.date).sales = acc.s; // replace the day's sales, so a re-upload does not double
-    keys.push(key);
+    if (store[key]) keys.push(key);
   }
   return keys;
 }

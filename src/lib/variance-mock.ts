@@ -4,7 +4,7 @@
 // later and keep the shapes.
 import { SHOW_SAMPLE } from "@/lib/flags";
 import { salesVersion } from "@/lib/real-sales";
-import { DOW, LAST_D, LAST_M, MONTHS, OUTLETS, fcPct, rnd, sumDays } from "@/lib/overview-mock";
+import { DOW, LAST_D, LAST_M, MONTHS, MTD_PREV, MTD_PREV_LABEL, OUTLETS, PM_LABEL, YESTERDAY, PM_RANGES, PPM_LABEL, PPM_RANGES, daysBackRanges, fcPct, lastDaysRanges, rnd, sumDays } from "@/lib/overview-mock";
 import type { Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 
@@ -41,11 +41,12 @@ export const ITEMS: VItem[] = [
 
 export type VPeriod = { key: string; label: string; prevLabel: string; ranges: Range[]; prev: Range[] };
 export const VPERIODS: VPeriod[] = [
-  { key: "d7", label: "Last 7 days", prevLabel: "the 7 days before", ranges: [[LAST_M, LAST_D - 6, LAST_D]], prev: [[LAST_M, LAST_D - 13, LAST_D - 7]] },
-  { key: "mtd", label: `Month to date (${MONTHS[LAST_M]})`, prevLabel: "same days in Oct", ranges: [[LAST_M, 1, LAST_D]], prev: [[LAST_M - 1, 1, LAST_D]] },
-  { key: "oct", label: "October 2026", prevLabel: "September", ranges: [[LAST_M - 1, 1, 31]], prev: [[LAST_M - 2, 1, 30]] },
+  { key: "today", label: `Today (${LAST_D} ${MONTHS[LAST_M]})`, prevLabel: "yesterday", ranges: [[LAST_M, LAST_D, LAST_D]], prev: YESTERDAY },
+  { key: "d7", label: "Last 7 days", prevLabel: "the 7 days before", ranges: lastDaysRanges(7), prev: daysBackRanges(13, 7) },
+  { key: "mtd", label: `Month to date (${MONTHS[LAST_M]})`, prevLabel: MTD_PREV_LABEL, ranges: [[LAST_M, 1, LAST_D]], prev: MTD_PREV },
+  { key: "pm", label: PM_LABEL, prevLabel: PPM_LABEL, ranges: PM_RANGES, prev: PPM_RANGES },
 ];
-export const vPeriodOf = (key: string) => VPERIODS.find((p) => p.key === key) ?? VPERIODS[1];
+export const vPeriodOf = (key: string) => VPERIODS.find((p) => p.key === key) ?? VPERIODS[0];
 
 // A day is short of an item when the counted stock is RM 10 or more under what the system expects. Same threshold as the
 // item status elsewhere in the app. Critical is RM 50 or more.

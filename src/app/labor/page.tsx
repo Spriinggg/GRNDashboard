@@ -1,4 +1,6 @@
 "use client";
+import { useTimeRange } from "@/components/time-range-provider";
+import { hourIn } from "@/lib/time-range";
 import { withSalesVersion } from "@/components/with-sales-version";
 
 import { SHOW_SAMPLE } from "@/lib/flags";
@@ -10,6 +12,7 @@ import { FilterSelect } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
 import { HourChart, LabourBars, LabourScatter, LabourTrend, WeekdayBars } from "@/components/labour-charts";
 import type { LabourDot, LabourRow } from "@/components/labour-charts";
+import { LoadingDays } from "@/components/loading-days";
 import { PageHeader } from "@/components/page-header";
 import { Chip, FilterBar, FilterSearch } from "@/components/sales-ui";
 import { SortHead, TablePagination } from "@/components/table-parts";
@@ -19,7 +22,7 @@ import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components
 import { useTableView } from "@/hooks/use-table-view";
 import { LPERIOD_PRESETS, OT_HIGH, ROLES, ROLE_LABEL, TARGET, aggregate, byDay, byHour, byWeekday, labourGrid, lPeriodKeyOfSpan, lPeriodOf, otPct, outletArea, outletName, pctOf, perHour, regionOf } from "@/lib/labour-mock";
 import type { Agg, Role } from "@/lib/labour-mock";
-import { OUTLETS, REGION_LABEL } from "@/lib/overview-mock";
+import { DEFAULT_PERIOD, OUTLETS, REGION_LABEL } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 import { isOpen } from "@/lib/date-span";
 import { PERIOD_MAX, PERIOD_MIN, spanOfRanges } from "@/lib/overview-mock";
@@ -43,7 +46,7 @@ const ROLE_OPTIONS: { value: "all" | Role; label: string }[] = [{ value: "all", 
 type Row = { o: number; a: Agg };
 
 function LabourVsSales() {
-  const [period, setPeriod] = useState("mtd");
+  const [period, setPeriod] = useState(DEFAULT_PERIOD);
   const [region, setRegion] = useState<"all" | Region>("all");
   const [role, setRole] = useState<"all" | Role>("all");
   const [q, setQ] = useState("");
@@ -81,7 +84,9 @@ function LabourVsSales() {
 
   const trend = useMemo(() => byDay(g, focus, roles), [g, focus, roles]);
   const weekday = useMemo(() => byWeekday(g, focus, roles), [g, focus, roles]);
-  const hours = useMemo(() => byHour(g, pd.ranges, focus, roles), [g, pd, focus, roles]);
+  const { range: timeChosen } = useTimeRange();
+  // The hours chart shows the time of day chosen in the date filter.
+  const hours = useMemo(() => byHour(g, pd.ranges, focus, roles).filter((p) => hourIn(p.h, timeChosen)), [g, pd, focus, roles, timeChosen]);
   const short = hours.filter((h) => h.verdict === "short").map((h) => h.label);
   const many = hours.filter((h) => h.verdict === "many").map((h) => h.label);
 
@@ -118,7 +123,7 @@ function LabourVsSales() {
   });
 
   const reset = () => {
-    setPeriod("mtd");
+    setPeriod(DEFAULT_PERIOD);
     setRegion("all");
     setRole("all");
     setQ("");
@@ -138,6 +143,7 @@ function LabourVsSales() {
           </>
         }
       />
+      <LoadingDays />
 
       {selO !== null ? (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -161,7 +167,7 @@ function LabourVsSales() {
 
       <FilterBar
         active={[
-          ...(period !== "mtd" ? [{ key: "period", label: `Dates: ${pd.label}`, onClear: () => setPeriod("mtd") }] : []),
+          ...(period !== DEFAULT_PERIOD ? [{ key: "period", label: `Dates: ${pd.label}`, onClear: () => setPeriod(DEFAULT_PERIOD) }] : []),
           ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
           ...(role !== "all" ? [{ key: "role", label: `Role: ${ROLE_LABEL[role]}`, onClear: () => setRole("all") }] : []),
           ...(q ? [{ key: "q", label: `Outlet: “${q}”`, onClear: () => setQ("") }] : []),
@@ -170,7 +176,7 @@ function LabourVsSales() {
         summary={`${selO !== null ? outletName(selO) : `${rows.length} outlets`} · ${pd.label} · ${role === "all" ? "all roles" : ROLE_LABEL[role].toLowerCase()}`}
       >
         <FilterSearch value={q} onChange={setQ} placeholder="Search outlets" />
-        <DateRangeFilter label="Dates" value={spanOfRanges(pd.ranges)} onChange={(s) => setPeriod(isOpen(s) ? "mtd" : lPeriodKeyOfSpan(s))} min={PERIOD_MIN} max={PERIOD_MAX} presets={LPERIOD_PRESETS} />
+        <DateRangeFilter hourly label="Dates" value={spanOfRanges(pd.ranges)} onChange={(s) => setPeriod(isOpen(s) ? DEFAULT_PERIOD : lPeriodKeyOfSpan(s))} min={PERIOD_MIN} max={PERIOD_MAX} presets={LPERIOD_PRESETS} />
         <FilterSelect boxed label="Region" value={region} onChange={(v) => setRegion(v as "all" | Region)} options={[{ value: "all", label: "All regions" }, ...(Object.keys(REGION_LABEL) as Region[]).map((r) => ({ value: r, label: REGION_LABEL[r] }))]} />
         <FilterSelect boxed label="Role" value={role} onChange={setRole} options={ROLE_OPTIONS} />
       </FilterBar>

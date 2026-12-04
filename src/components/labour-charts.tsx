@@ -187,6 +187,7 @@ const VERDICT = { short: "Short of staff: one person serves much more than usual
 // An average day, hour by hour: the sales as columns and the staff on shift as a line. Columns in red are hours where one
 // person serves far more sales than usual (short of staff), grey hours are about right, and pale hours have too many staff.
 export function HourChart({ data, label }: { data: HourPoint[]; label: string }) {
+  if (!data.length) return <p className="py-16 text-center text-sm text-muted-foreground">The shift hours are 10:00 to 23:00. Choose a time of day inside them in the date filter.</p>;
   return (
     <div role="img" aria-label={label} className="h-[320px]">
       <ResponsiveContainer width="100%" height="100%">

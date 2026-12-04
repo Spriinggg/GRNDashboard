@@ -1,6 +1,7 @@
 "use client";
 
-import { Search, X } from "lucide-react";
+import { ChevronDown, Search, SlidersHorizontal, X } from "lucide-react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -14,10 +15,34 @@ import { cn } from "@/lib/utils";
 // `label` is the words, used for screen readers. `node` replaces the words on screen when a logo says it better.
 export type ActiveFilter = { key: string; label: string; node?: React.ReactNode; onClear: () => void };
 
-export function FilterBar({ children, extra, active, onClearAll, summary }: { children: React.ReactNode; extra?: React.ReactNode; active: ActiveFilter[]; onClearAll: () => void; summary?: React.ReactNode }) {
+// The main filters sit in the toolbar. When there are many, pass the less used ones as `more`: they sit behind a "More filters"
+// button that opens a second row, and the button shows how many of them are switched on (`moreActive`) so none is hidden unseen.
+export function FilterBar({ children, more, moreActive = 0, extra, active, onClearAll, summary }: { children: React.ReactNode; more?: React.ReactNode; moreActive?: number; extra?: React.ReactNode; active: ActiveFilter[]; onClearAll: () => void; summary?: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
   return (
     <Card className="gap-0 p-0 shadow-sm" role="search" aria-label="Filters">
-      <div className="flex flex-wrap items-center gap-2 p-4">{children}</div>
+      <div className="flex flex-wrap items-center gap-2 p-4">
+        {children}
+        {more ? (
+          <Button
+            variant="outline"
+            aria-expanded={open}
+            aria-controls="more-filters"
+            onClick={() => setOpen((o) => !o)}
+            className="h-9 gap-2 rounded-lg border-border bg-card px-2.5 text-sm font-medium shadow-sm hover:bg-muted dark:bg-card dark:hover:bg-muted"
+          >
+            <SlidersHorizontal className="size-4 text-muted-foreground" aria-hidden />
+            More filters
+            {moreActive ? <span className="min-w-5 rounded-md bg-primary px-1.5 text-center text-xs font-semibold text-primary-foreground tabular-nums">{moreActive}</span> : null}
+            <ChevronDown aria-hidden className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-180")} />
+          </Button>
+        ) : null}
+      </div>
+      {more && open ? (
+        <div id="more-filters" className="flex flex-wrap items-center gap-2 border-t bg-muted/40 px-4 py-3">
+          {more}
+        </div>
+      ) : null}
       {extra ? <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">{extra}</div> : null}
       {active.length ? (
         <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">

@@ -45,7 +45,7 @@ export function useAlerts(): { alerts: Alert[]; scope: string; ready: boolean } 
     if (ov.pnl.marginPts !== null && ov.pnl.marginPts <= -1) out.push({ key: "margin", tone: "warning", title: `Gross margin is down ${pts(ov.pnl.marginPts)}`, detail: `${ov.pnl.margin.toFixed(1)}% now. Fees are ${ov.pnl.feesPct.toFixed(1)}% and the cost of food ${ov.pnl.foodPct.toFixed(1)}% of sales.`, href: "/pnl" });
     if (ov.labour.over) out.push({ key: "labour", tone: "warning", title: `${ov.labour.over} of ${ov.labour.of} outlets are over the ${LABOUR_TARGET}% labour target`, detail: `Labour is ${ov.labour.pct.toFixed(1)}% of net sales.`, href: "/labor" });
     if (ov.treeams.under) out.push({ key: "treeams", tone: "warning", title: `${ov.treeams.under} of ${ov.treeams.of} outlets are under ${TREAMS_TARGET}% of checklist tasks done`, detail: `${ov.treeams.notStarted} checklists were not started at all.`, href: "/treeams" });
-    if (missing) out.push({ key: "days", tone: "warning", title: `${missing} of ${days.length} loaded ${days.length === 1 ? "day has" : "days have"} a missing check`, detail: "Stock count, GRN or POS deductions not found.", href: "/discipline" });
+    if (missing) out.push({ key: "days", tone: "warning", title: `${missing} of ${days.length} loaded outlet ${days.length === 1 ? "day has" : "days have"} a missing check`, detail: "Stock count, GRN or POS deductions not found.", href: "/discipline" });
     if (withData.length < outlets.length) out.push({ key: "nodata", tone: "info", title: `${outlets.length - withData.length} of ${outlets.length} outlets have no data yet`, detail: "Upload their files to include them.", href: "/upload" });
     return out;
   }, [ready, store, grnDocs, daysByOutlet, checklist]);
