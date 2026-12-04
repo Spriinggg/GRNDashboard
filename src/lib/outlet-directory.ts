@@ -5,7 +5,7 @@
 import { OUTLET_ALIASES, OUTLET_EXCLUDED } from "./outlet-directory-data";
 
 export type MappedPlatform = "Grab" | "Shopee" | "Apps" | "FoodPanda";
-export type AliasSource = "grab" | "shopee" | "app";
+export type AliasSource = "grab" | "shopee" | "app" | "foodpanda";
 export type AliasRow = { grn: string; source: AliasSource; alias: string };
 export type ExcludedRow = { source: AliasSource; alias: string };
 
@@ -14,6 +14,7 @@ export type OutletResolver = (platform: MappedPlatform, storeName: string | null
 
 const SOURCE_OF: Record<Exclude<MappedPlatform, "FoodPanda">, AliasSource> = { Grab: "grab", Shopee: "shopee", Apps: "app" };
 const COLUMN_LABEL: Record<Exclude<MappedPlatform, "FoodPanda">, string> = { Grab: "GRAB", Shopee: "Shopee", Apps: "APP" };
+/** The columns the old FoodPanda fallback reads: "US Pizza - <place>" in any of the other platforms' columns. */
 const ALL_SOURCES: AliasSource[] = ["grab", "shopee", "app"];
 
 /** FoodPanda writes "US Pizza (Kiara Bay)". The place is the text in the brackets, or null when there are none. */
@@ -37,9 +38,13 @@ export function buildOutletResolver(aliases: AliasRow[], excluded: ExcludedRow[]
     s.add(mappingKey(e.alias));
     skip.set(e.source, s);
   }
-  // Outlet Mapping.xlsx has no FoodPanda column yet. A FoodPanda store resolves only when "US Pizza - <place>" is exactly a name that
-  // the other platforms' columns already list, and every column that lists it agrees on one GRN. Anything else is reported, never guessed.
+  // A FoodPanda store resolves first by its own column: the exact store name the exports write (case and spaces ignored). A name not
+  // listed there falls back to the older rule: "US Pizza - <place>" must be exactly a name the other platforms' columns already list, and
+  // every column that lists it agrees on one GRN. Anything else is reported, never guessed.
   const resolveFoodpanda = (storeName: string): SourceOutletResolution => {
+    const own = [...new Set(mapped.get("foodpanda")?.get(mappingKey(storeName)) ?? [])];
+    if (own.length > 1) return { status: "ambiguous", reason: `"${storeName}" appears more than once in the FoodPanda mapping column` };
+    if (own.length === 1) return { status: "mapped", grnName: own[0] };
     const place = foodpandaPlace(storeName);
     if (!place) return { status: "unmapped", reason: `"${storeName}" has no place in brackets, e.g. "US Pizza (Kiara Bay)"` };
     const key = mappingKey(`US Pizza - ${place}`);
