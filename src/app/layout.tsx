@@ -7,6 +7,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { DataGate } from "@/components/data-gate";
 import { DataProvider } from "@/components/data-provider";
 import { ItemSheet } from "@/components/item-sheet";
+import { MaintenanceProvider } from "@/components/maintenance-provider";
 import { NavigationLoader } from "@/components/navigation-loader";
 import { UploadOverlay } from "@/components/upload-overlay";
 import { TimeRangeProvider } from "@/components/time-range-provider";
@@ -30,6 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${sans.variable} ${display.variable} h-full antialiased`}>
       <body className="min-h-full">
           <AuthProvider>
+          <MaintenanceProvider>
           <DataProvider>
             <TimeRangeProvider>
             <SidebarProvider>
@@ -47,6 +49,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <NavigationLoader />
             </TimeRangeProvider>
           </DataProvider>
+          </MaintenanceProvider>
           </AuthProvider>
           <Toaster />
           <SystemNotices />
