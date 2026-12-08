@@ -64,6 +64,8 @@ export const OUTLET_ALIASES: AliasRow[] = [
   { grn: "Lotus Seberang Jaya", source: "app", alias: "US PIZZA - Lotus Seberang Jaya" },
   { grn: "Lotus Seberang Jaya", source: "grab", alias: "US Pizza - Lotus Seberang Jaya" },
   { grn: "Lotus Seberang Jaya", source: "shopee", alias: "US Pizza - Lotus Seberang Jaya" },
+  // Added by hand (not in Outlet Mapping.xlsx): the name Shopee invoices use for this outlet since mid April 2026. Keep it when generating again.
+  { grn: "Lotus Seberang Jaya", source: "shopee", alias: "US Pizza - Lotus's Seberang Jaya" },
   { grn: "Lucernce Square", source: "app", alias: "US Pizza - Lucerne Penang" },
   { grn: "Lucernce Square", source: "grab", alias: "US Pizza - Lucerne Bayan Lepas" },
   { grn: "Lucernce Square", source: "shopee", alias: "US Pizza - Lucerne Square Penang" },

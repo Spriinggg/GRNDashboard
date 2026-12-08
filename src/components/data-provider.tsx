@@ -12,10 +12,14 @@ import { detect, ensure, ingestCount, ingestMovement, ingestSales, rowsOf, takeS
 import { anomaliesOf } from "@/lib/anomaly-lines";
 import { HQ, HQ_KEYS } from "@/lib/hq-outlets";
 import { withRetry } from "@/lib/retry";
+import { daySummaryRow } from "@/lib/checks";
+import { SUMMARY_COLUMNS, isMissingTable } from "@/lib/day-summary";
+import type { SummaryRow } from "@/lib/day-summary";
 import { ingestAppOrders, ingestChecklist, ingestGrn, parseGrnPdf } from "@/lib/parse-extra";
 import { detectPlatform, parsePlatformSheets, readSheets } from "@/lib/platform-import";
 import { ingestPlatform } from "@/lib/platform-ingest";
 import { setRealSales } from "@/lib/real-sales";
+import { useShopeeInvoices } from "@/hooks/use-shopee-invoices";
 import { SAMPLE_ITEMS, SAMPLE_MV } from "@/lib/sample";
 import { describeError, reportError, saveFailedDialog, uploadResultDialog } from "@/lib/notify";
 import type { DialogItem } from "@/lib/notify";
@@ -40,14 +44,72 @@ const CHUNK = 60;
 // Supabase returns at most 1000 rows to one request, and says nothing when it cuts a longer answer short. So a list that can run past
 // that is read page by page, in a fixed order, until a page comes back short.
 const PAGE = 1000;
+// Each page is tried again on its own, so one dropped request never sends the read back to page 0.
 async function readAllPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>, onRows?: (n: number) => void): Promise<T[]> {
   const rows: T[] = [];
   for (let from = 0; ; from += PAGE) {
-    const { data, error } = await page(from, from + PAGE - 1);
+    const { data, error } = await withRetry(async () => await page(from, from + PAGE - 1), { failed: (r) => !!r.error });
     if (error) throw error;
     rows.push(...(data ?? []));
     onRows?.(data?.length ?? 0);
     if ((data?.length ?? 0) < PAGE) return rows;
+  }
+}
+// The full days (datasets_light) are heavy: a page of 1000 took 9 to 10 seconds and the next one timed out with an HTTP 500 (code 57014,
+// the database cancels any statement that runs longer than about 8 seconds). So they are read in small pages, each one starting after the
+// last id of the page before (an offset gets slower the deeper it goes). Most pages of 150 take under a second, but a page that holds a few
+// very heavy days can still time out (each failure costs the full 8 seconds), so the read starts at 60 rows, a page that fails is asked again
+// with half as many rows (down to one), and from then on no page is larger than that. Only the failing page is repeated, never the whole read.
+const DAY_PAGE = 60;
+// How many months are read at the same time. Each read is small and the 8 second limit counts every statement on its own, so a few at once
+// is safe; more would only load the database harder.
+const PARALLEL_MONTHS = 2;
+/** Splits a range of dates (YYYY-MM-DD) into calendar months, oldest first. */
+function monthParts(from: string, to: string): { from: string; to: string }[] {
+  const parts: { from: string; to: string }[] = [];
+  let cur = from;
+  while (cur <= to) {
+    const d = new Date(`${cur}T00:00:00Z`);
+    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+    const end = last < to ? last : to;
+    parts.push({ from: cur, to: end });
+    const nextDay = new Date(`${end}T00:00:00Z`);
+    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+    cur = nextDay.toISOString().slice(0, 10);
+  }
+  return parts;
+}
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+async function readDayPages<T extends { id: string }>(page: (after: string | null, limit: number) => PromiseLike<{ data: T[] | null; error: unknown }>, onRows?: (n: number) => void): Promise<T[]> {
+  const rows: T[] = [];
+  let after: string | null = null;
+  let size = DAY_PAGE;
+  let cap = DAY_PAGE;
+  for (;;) {
+    const cursor: string | null = after;
+    let got: T[] | null = null;
+    for (let tries = 0; got === null; tries++) {
+      let failure: unknown = null;
+      try {
+        const res: { data: T[] | null; error: unknown } = await page(cursor, size);
+        if (res.error) failure = res.error;
+        else got = res.data ?? [];
+      } catch (e) {
+        failure = e;
+      }
+      if (got === null) {
+        if (tries >= 8) throw failure;
+        size = Math.max(1, Math.floor(size / 2));
+        cap = size;
+        await pause(400);
+      }
+    }
+    const asked = size;
+    rows.push(...got);
+    onRows?.(got.length);
+    if (got.length < asked) return rows;
+    after = got[got.length - 1].id;
+    size = Math.min(cap, size * 2);
   }
 }
 const isoMinus = (iso: string, days: number) => {
@@ -87,6 +149,12 @@ type Ctx = {
   ensureRange: (span: DateSpan) => Promise<void>;
   /** True while days are being fetched. */
   ranging: boolean;
+  /** The short copy of every saved day that the Count & GRN page reads (day_summary). Only "ready" can be used in place of the full days. */
+  daySummary: DaySummary;
+  /** Reads the summary once (the page asks for it). Resolves when it is known whether the summary can be used. */
+  ensureSummary: () => Promise<void>;
+  /** Builds the summary for every saved day: loads the full days once, writes the short rows, then reads the summary again. */
+  rebuildSummary: () => Promise<void>;
   handleFiles: (files: File[]) => Promise<void>;
   loadSample: () => void;
   clearAll: () => Promise<void>;
@@ -99,6 +167,11 @@ type Ctx = {
   requestDelete: (key: string) => Promise<void>;
   rejectRequest: (id: string) => Promise<void>;
 };
+
+/** idle: not asked for yet. loading. ready: every saved day has a row, so it can replace the full days. incomplete: some days have no row (or a row
+ * with no day), so the page keeps reading the full days. missing: the table has not been created. error: it could not be read. */
+export type DaySummaryStatus = "idle" | "loading" | "ready" | "incomplete" | "missing" | "error";
+export type DaySummary = { status: DaySummaryStatus; rows: SummaryRow[]; /** days without a row, plus rows without a day */ mismatch: number };
 
 const DataCtx = createContext<Ctx | null>(null);
 export const useData = () => {
@@ -138,6 +211,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // Saved days of names that are not one of the 46 HQ outlets. They stay in Supabase but no page uses them.
   const [hidden, setHidden] = useState<{ key: string; days: number }[]>([]);
   const [ranging, setRanging] = useState(0);
+  // The day_summary rows. The map is the truth, the state is what pages see. `table` remembers when the table is known to be missing, so
+  // an upload does not ask for it again.
+  const summaryMap = useRef<Map<string, SummaryRow>>(new Map());
+  const summaryLoaded = useRef(false);
+  const summaryTable = useRef<"unknown" | "yes" | "no">("unknown");
+  const summaryRun = useRef<Promise<void> | null>(null);
+  const [daySummary, setDaySummary] = useState<DaySummary>({ status: "idle", rows: [], mismatch: 0 });
   const [load, setLoad] = useState<LoadState>({ stage: supabase ? "index" : "done", done: 0, total: 0 });
   // Days that have arrived out of every saved day, over every request of this page load, so the ring shows how far the loading really is.
   const track = useRef({ done: 0, total: 0 });
@@ -195,13 +275,48 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         advance(k);
       };
       try {
-        const got: { id: string; data: (Day & { __cl?: Checklist }) | null }[] = [];
+        type Row = { id: string; data: (Day & { __cl?: Checklist }) | null };
+        // Adds the rows to the store. A day already here may hold newer changes, so it is kept. Only the 46 HQ outlets are kept.
+        const absorb = (rows: Row[]) => {
+          const next: Store = { ...storeRef.current };
+          rows.forEach((r) => {
+            if (r.id === CL_ID) {
+              if (r.data?.__cl) setChecklist(r.data.__cl);
+            } else if (r.data && HQ.isHqKey(r.data.ok) && !(r.id in next)) next[r.id] = r.data;
+          });
+          commit(next);
+        };
         const isos = want.map((id) => indexRef.current.get(id)?.iso).filter((x): x is string => !!x);
         if (want.length > CHUNK && isos.length === want.length) {
           const from = isos.reduce((a, b) => (a < b ? a : b));
           const to = isos.reduce((a, b) => (a > b ? a : b));
-          got.push(...(await withRetry(() => readAllPages((a, b) => supabase!.from("datasets_light").select("id,data").in("outlet_key", HQ_KEYS).gte("date_iso", from).lte("date_iso", to).order("id").range(a, b), arrive))));
+          // The range is read month by month, a few months at a time. Each month goes into the store as soon as it has arrived.
+          const parts = monthParts(from, to);
+          let next = 0;
+          let stop = false;
+          const worker = async () => {
+            while (!stop) {
+              const part = parts[next++];
+              if (!part) return;
+              try {
+                absorb(
+                  await readDayPages<Row>((after, limit) => {
+                    const q = supabase!.from("datasets_light").select("id,data").in("outlet_key", HQ_KEYS).gte("date_iso", part.from).lte("date_iso", part.to);
+                    return (after === null ? q : q.gt("id", after)).order("id").limit(limit);
+                  }, arrive),
+                );
+              } catch (e) {
+                stop = true; // the other months stop too; the error is reported once
+                throw e;
+              }
+            }
+          };
+          await Promise.all(Array.from({ length: Math.min(PARALLEL_MONTHS, parts.length) }, worker));
+          // Every day the index lists must have arrived. If not, say so instead of showing figures that look complete.
+          const missing = want.filter((id) => !(id in storeRef.current)).length;
+          if (missing) throw new Error(`${missing} of ${want.length} saved days did not arrive`);
         } else {
+          const got: Row[] = [];
           for (let i = 0; i < want.length; i += CHUNK) {
             // A request that fails (a dropped connection, a timeout) is tried again, so a page is not left with only some of its days.
             const { data, error } = await withRetry(async () => await supabase!.from("datasets_light").select("id,data").in("id", want.slice(i, i + CHUNK)), { failed: (r) => !!r.error });
@@ -209,14 +324,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             got.push(...(data || []));
             arrive(Math.min(CHUNK, want.length - i));
           }
+          absorb(got);
         }
-        const next: Store = { ...storeRef.current };
-        got.forEach((r) => {
-          if (r.id === CL_ID) {
-            if (r.data?.__cl) setChecklist(r.data.__cl);
-          } else if (r.data && HQ.isHqKey(r.data.ok) && !(r.id in next)) next[r.id] = r.data; // a day already here may hold newer changes, so keep it. Only the 46 HQ outlets are kept.
-        });
-        commit(next);
         return true;
       } catch (e) {
         reportError(e, { what: "load those days from Supabase" });
@@ -255,6 +364,76 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     [fetchDays],
   );
 
+  // Compares the summary rows with the index of saved days and tells the pages what they can use.
+  const publishSummary = useCallback(() => {
+    if (!summaryLoaded.current) return;
+    let mismatch = 0;
+    indexRef.current.forEach((_, id) => {
+      if (!summaryMap.current.has(id)) mismatch++;
+    });
+    summaryMap.current.forEach((_, id) => {
+      if (!indexRef.current.has(id)) mismatch++;
+    });
+    const rows = [...summaryMap.current.values()];
+    setDaySummary({ status: rows.length > 0 && mismatch === 0 ? "ready" : "incomplete", rows, mismatch });
+  }, []);
+
+  // Reads the summary (small rows, 1000 to a page). When the table is not there yet the page simply keeps reading the full days.
+  const ensureSummary = useCallback((): Promise<void> => {
+    if (!supabase) {
+      setDaySummary({ status: "missing", rows: [], mismatch: 0 }); // no cloud, so the page reads the days it has
+      return Promise.resolve();
+    }
+    if (summaryRun.current) return summaryRun.current;
+    const run = (async () => {
+      await gate.current!.promise; // the index is read first, to compare against
+      setDaySummary((d) => ({ ...d, status: "loading" }));
+      setRanging((n) => n + 1);
+      try {
+        const rows = await readAllPages<SummaryRow>((a, b) => supabase!.from("day_summary").select(SUMMARY_COLUMNS).order("id").range(a, b));
+        summaryTable.current = "yes";
+        summaryMap.current = new Map(rows.filter((r) => HQ.isHqKey(r.outlet_key)).map((r) => [r.id, r]));
+        summaryLoaded.current = true;
+        publishSummary();
+      } catch (e) {
+        if (isMissingTable(e)) {
+          summaryTable.current = "no";
+          setDaySummary({ status: "missing", rows: [], mismatch: 0 });
+        } else {
+          reportError(e, { what: "load the day summary" });
+          setDaySummary({ status: "error", rows: [], mismatch: 0 });
+        }
+      } finally {
+        setRanging((n) => n - 1);
+      }
+    })();
+    summaryRun.current = run;
+    return run;
+  }, [publishSummary]);
+
+  const rebuildSummary = useCallback(async () => {
+    if (!supabase) return;
+    setRanging((n) => n + 1);
+    try {
+      await ensureRange(NO_SPAN); // every saved day is needed once, to work out its short row
+      const rows = Object.keys(storeRef.current)
+        .filter((k) => indexRef.current.has(k))
+        .map((k) => daySummaryRow(k, storeRef.current[k]))
+        .filter((r): r is SummaryRow => !!r);
+      for (let i = 0; i < rows.length; i += 500) {
+        const { error } = await withRetry(async () => await supabase!.from("day_summary").upsert(rows.slice(i, i + 500)), { failed: (r) => !!r.error });
+        if (error) throw error;
+      }
+      summaryRun.current = null;
+      await ensureSummary();
+      toast.success("Summary built", { description: `${rows.length.toLocaleString("en")} outlet days saved in the short table.` });
+    } catch (e) {
+      reportError(e, { what: "build the day summary", dialog: true });
+    } finally {
+      setRanging((n) => n - 1);
+    }
+  }, [ensureRange, ensureSummary]);
+
   /* cloud load once on mount: the index, then the latest month and the latest day of each outlet */
   useEffect(() => {
     if (!supabase) {
@@ -264,7 +443,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     (async () => {
       try {
-        const rows = await withRetry(() => readAllPages<{ id: string; outlet_key: string | null; date_iso: string | null; n_counts: string | null }>((a, b) => supabase!.from("datasets").select("id,outlet_key,date_iso,n_counts:data->>nCounts").order("id").range(a, b)));
+        const rows = await readAllPages<{ id: string; outlet_key: string | null; date_iso: string | null; n_counts: string | null }>((a, b) => supabase!.from("datasets").select("id,outlet_key,date_iso,n_counts:data->>nCounts").order("id").range(a, b));
         if (!alive) return;
         const map = new Map<string, { ok: string; iso: string }>();
         const latest = new Map<string, { id: string; iso: string }>();
@@ -339,6 +518,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       setCloud("loading");
+      let summaryOk = summaryTable.current !== "no";
       for (let i = 0; i < ks.length; i += 20) {
         // `counts` (every stock-count document's full item list) is only used at ingest time to derive items/nCounts/openDoc/
         // closeDoc, which are stored separately and read instead, so it is dropped here to keep the row small. The datasets_light
@@ -346,6 +526,21 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         const rows = ks.slice(i, i + 20).map((k) => ({ id: k, outlet: s[k].outlet, outlet_key: s[k].ok, date: s[k].date, date_iso: toIsoDate(s[k].date) || null, data: { ...s[k], counts: {} } }));
         const { error } = await supabase.from("datasets").upsert(rows);
         if (error) throw error;
+        // The short rows of the same days are kept in step. If that fails the save itself still counts; the summary is marked out of date
+        // and the Count & GRN page goes back to reading the full days until it is built again.
+        if (summaryOk) {
+          const sums = ks.slice(i, i + 20).map((k) => daySummaryRow(k, s[k])).filter((r): r is SummaryRow => !!r);
+          if (sums.length) {
+            const { error: se } = await supabase.from("day_summary").upsert(sums);
+            if (se) {
+              summaryOk = false;
+              if (isMissingTable(se)) summaryTable.current = "no";
+              else console.error("day_summary upsert", se);
+            } else {
+              sums.forEach((r) => summaryMap.current.set(r.id, r));
+            }
+          }
+        }
         onSaved?.(Math.min(i + 20, ks.length), ks.length);
       }
       ks.forEach((k) => {
@@ -353,6 +548,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         if (iso) indexRef.current.set(k, { ok: s[k].ok, iso });
       });
       refreshIndex();
+      if (summaryLoaded.current) {
+        if (summaryOk) publishSummary();
+        else setDaySummary((d) => (d.status === "ready" ? { ...d, status: "incomplete" } : d));
+      }
       setCloud("saved");
       setTimeout(() => setCloud("synced"), 1500);
       return null;
@@ -361,7 +560,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setCloud("error");
       return e;
     }
-  }, [refreshIndex]);
+  }, [refreshIndex, publishSummary]);
 
   const saveChecklist = useCallback(async (cl: Checklist): Promise<unknown> => {
     if (!supabase) return null;
@@ -585,9 +784,15 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           .update({ status: "approved", resolved_by: userId, resolved_at: new Date().toISOString() })
           .eq("dataset_id", key)
           .eq("status", "pending");
+        if (summaryTable.current !== "no") {
+          const { error: se } = await supabase.from("day_summary").delete().eq("id", key);
+          if (se && !isMissingTable(se)) console.error("day_summary delete", se);
+          else summaryMap.current.delete(key);
+        }
       }
       indexRef.current.delete(key);
       refreshIndex();
+      publishSummary();
       const next = { ...storeRef.current };
       delete next[key];
       storeRef.current = next;
@@ -596,7 +801,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       await loadRequests();
       toast.success(`Deleted ${label}`, { description: "Removed for everyone." });
     },
-    [userId, curO, loadRequests, refreshIndex],
+    [userId, curO, loadRequests, refreshIndex, publishSummary],
   );
 
   const requestDelete = useCallback(
@@ -659,6 +864,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     setRequests([]);
     if (supabase) {
       const { error } = await supabase.from("datasets").delete().neq("id", "__none__");
+      if (!error && summaryTable.current !== "no") await supabase.from("day_summary").delete().neq("id", "__none__");
+      summaryMap.current = new Map();
+      publishSummary();
       setCloud(error ? "error" : "synced");
       if (error) {
         reportError(error, { what: "clear the saved data", dialog: true });
@@ -666,7 +874,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       }
     }
     toast.success("All data cleared");
-  }, [refreshIndex]);
+  }, [refreshIndex, publishSummary]);
 
   const setOutlet = useCallback((o: string) => {
     setCurO(o);
@@ -679,10 +887,13 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const cur = curO && curD ? (store[curO + "|" + curD] ?? null) : null;
   // The Sales pages read the uploaded sales from lib/real-sales. It is rebuilt here, before the pages render, and its version
   // goes to the pages so they drop what they remembered.
-  const salesVer = useMemo(() => setRealSales(store), [store]);
+  // The Shopee invoices (commission and ads) are read once and set on the days, so By channel and P&L count the real fees. The figures are built
+  // again when they arrive.
+  const shopeeInvoices = useShopeeInvoices();
+  const salesVer = useMemo(() => setRealSales(store, shopeeInvoices.rows), [store, shopeeInvoices.rows]);
   const value = useMemo<Ctx>(
-    () => ({ load, salesVer, store, curO, curD, cur, setOutlet, setDate: setCurD, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, hidden, ensureRange, ranging: ranging > 0, handleFiles, loadSample, clearAll, openCode, setOpenCode, checklist, requests, deleteDay, requestDelete, rejectRequest }),
-    [load, salesVer, store, curO, curD, cur, setOutlet, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, hidden, ensureRange, ranging, handleFiles, loadSample, clearAll, openCode, checklist, requests, deleteDay, requestDelete, rejectRequest],
+    () => ({ load, salesVer, store, curO, curD, cur, setOutlet, setDate: setCurD, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, hidden, ensureRange, ranging: ranging > 0, daySummary, ensureSummary, rebuildSummary, handleFiles, loadSample, clearAll, openCode, setOpenCode, checklist, requests, deleteDay, requestDelete, rejectRequest }),
+    [load, salesVer, store, curO, curD, cur, setOutlet, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, hidden, ensureRange, ranging, daySummary, ensureSummary, rebuildSummary, handleFiles, loadSample, clearAll, openCode, checklist, requests, deleteDay, requestDelete, rejectRequest],
   );
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

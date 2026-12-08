@@ -3,6 +3,9 @@
 // Those modules ask this one first. A day that was uploaded gives its real figures; a day that was not gives nothing here.
 // Only calendar year 2026 is held, because the mock period model (months 0 to 10) is built around that year.
 import { norm } from "@/lib/calc";
+import { defaultOutletResolver } from "@/lib/outlet-directory";
+import { allocateInvoices } from "@/lib/shopee-fees";
+import type { InvoiceRow } from "@/lib/shopee-fees";
 import type { Store } from "@/lib/types";
 
 export type RealChannel = "walkin" | "app" | "grab" | "shopee" | "panda";
@@ -18,6 +21,9 @@ const num = (v: string | null | undefined) => (v == null ? 0 : Number(v) || 0);
 let index = new Map<string, Map<number, RealDay>>();
 // The same keys -> net sales of each hour 0 to 23, from the files that name a time of day (Grab, Shopee and the FoodPanda order export).
 let hoursIndex = new Map<string, Map<number, number[]>>();
+// Days that hold only the Shopee fees of an invoice and no sales at all: outlet key + "|" + month * 100 + day. They are real figures, but they
+// must not read as a day with sales (a day that was uploaded).
+let feeOnly = new Set<string>();
 let version = 0;
 
 /** Changes whenever the uploaded figures change, so a page can tell its remembered results are old. */
@@ -25,8 +31,46 @@ export const salesVersion = () => version;
 
 const keyOf = (m: number, d: number) => m * 100 + d;
 
-/** Rebuilds the figures from the store. Returns the new version. */
-export function setRealSales(store: Store): number {
+/**
+ * Puts the Shopee commission and ads of the invoices on the days. Each invoice covers a half-month, so its fees are spread over the days of
+ * that period (lib/shopee-fees.ts), and a day then carries the real fees instead of the estimate the order file gives. A half-month whose Shopee
+ * sales were never uploaded still gets its fees: the day is added with the fees and no sales.
+ */
+function overlayShopeeInvoices(next: Map<string, Map<number, RealDay>>, invoices: InvoiceRow[], fresh: Set<string>) {
+  // Shopee food price by day, from the days already read, for weighting the commission.
+  const gross = new Map<string, Map<string, number>>();
+  for (const [outlet, days] of next) {
+    const g = new Map<string, number>();
+    for (const [key, rec] of days) {
+      const v = rec.shopee?.gross ?? 0;
+      if (v > 0) g.set(`${YEAR}-${String(Math.floor(key / 100) + 1).padStart(2, "0")}-${String(key % 100).padStart(2, "0")}`, v);
+    }
+    gross.set(outlet, g);
+  }
+  const resolve = (store: string) => {
+    const r = defaultOutletResolver("Shopee", store);
+    return r.status === "mapped" ? { status: "mapped" as const, grnName: norm(r.grnName) } : r;
+  };
+  for (const [outlet, days] of allocateInvoices(invoices, resolve, gross)) {
+    let target = next.get(outlet);
+    if (!target) next.set(outlet, (target = new Map()));
+    for (const [iso, fee] of days) {
+      const [y, mm, dd] = iso.split("-").map(Number);
+      if (y !== YEAR) continue;
+      const key = keyOf(mm - 1, dd);
+      let rec = target.get(key);
+      if (!rec) {
+        rec = {};
+        fresh.add(`${outlet}|${key}`);
+      }
+      rec.shopee = { ...(rec.shopee ?? empty()), commission: fee.commission, ads: fee.ads };
+      target.set(key, rec);
+    }
+  }
+}
+
+/** Rebuilds the figures from the store, and from the Shopee invoices when they are given. Returns the new version. */
+export function setRealSales(store: Store, invoices: InvoiceRow[] = []): number {
   const next = new Map<string, Map<number, RealDay>>();
   const nextHours = new Map<string, Map<number, number[]>>();
   for (const day of Object.values(store)) {
@@ -85,7 +129,10 @@ export function setRealSales(store: Store): number {
     if (!days) next.set(k, (days = new Map()));
     days.set(keyOf(mm - 1, dd), rec);
   }
+  const fresh = new Set<string>();
+  if (invoices.length) overlayShopeeInvoices(next, invoices, fresh);
   index = next;
+  feeOnly = fresh;
   hoursIndex = nextHours;
   return ++version;
 }
@@ -102,7 +149,7 @@ export const realDay = (outlet: string, m: number, d: number): RealDay | null =>
 /** Net sales of all channels on one day, or null when that day was not uploaded. */
 export function realDayTotal(outlet: string, m: number, d: number): number | null {
   const r = realDay(outlet, m, d);
-  if (!r) return null;
+  if (!r || feeOnly.has(`${norm(outlet)}|${keyOf(m, d)}`)) return null; // a day with only invoice fees is not a day with sales
   let t = 0;
   for (const c of Object.values(r)) t += c.net;
   return t;

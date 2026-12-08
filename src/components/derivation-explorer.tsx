@@ -60,7 +60,7 @@ function stepsOf(r: DeriveRow): Step[] {
 // the chart shows its path. The full table is one click away, so the screen shows the shape first and the detail on demand.
 export function DerivationExplorer({ rows, scope }: { rows: DeriveRow[]; scope: string }) {
   const [pick, setPick] = useState<ChannelKey | "all">("all");
-  const live = rows.filter((r) => r.gross > 0);
+  const live = rows.filter((r) => r.gross > 0 || feesOf(r) > 0); // a channel with fees but no sales is kept: the fees are real
   const active = pick !== "all" && live.some((r) => r.key === pick) ? pick : "all";
   const all = sum(live);
   const subject = active === "all" ? all : live.find((r) => r.key === active)!;
@@ -100,7 +100,7 @@ export function DerivationExplorer({ rows, scope }: { rows: DeriveRow[]; scope: 
                       <i className={cn("block h-full rounded-full", on ? "bg-primary" : "bg-foreground/55")} style={{ width: `${Math.max(Math.min(kept, 1.05) * 100, 2)}%` }} />
                     </span>
                     <span className="w-20 shrink-0 text-right text-sm tabular-nums">
-                      <b className="font-semibold">{(kept * 100).toFixed(1)}%</b>
+                      <b className="font-semibold">{r.gross ? `${(kept * 100).toFixed(1)}%` : "–"}</b>
                       <span className="block text-xs text-muted-foreground">RM {short(settlementOf(r))}</span>
                     </span>
                   </button>
@@ -196,7 +196,7 @@ export function DerivationExplorer({ rows, scope }: { rows: DeriveRow[]; scope: 
               <TableRow>
                 <TableCell className="pl-3 text-muted-foreground">Kept, % of gross</TableCell>
                 {live.map((r) => (
-                  <TableCell key={r.key} className="text-right tabular-nums">{(keptOf(r) * 100).toFixed(1)}%</TableCell>
+                  <TableCell key={r.key} className="text-right tabular-nums">{r.gross ? `${(keptOf(r) * 100).toFixed(1)}%` : "–"}</TableCell>
                 ))}
                 <TableCell className="pr-3 text-right tabular-nums">{(keptOf(all) * 100).toFixed(1)}%</TableCell>
               </TableRow>

@@ -53,13 +53,18 @@ function SignedLabel({ text }: { text: string }) {
 //
 // `columns={4}` lays four figures in a row from the `lg` breakpoint. `stacked` puts the phrase under the number and
 // uses a smaller number (30 px), for figures that are long, such as "RM 4,666,947" (Sales pages).
-export function Kpis({ kpis, label, vertical = false, columns = 3, stacked = false }: { kpis: Kpi[]; label: string; vertical?: boolean; columns?: 3 | 4; stacked?: boolean }) {
+//
+// `aligned` (with `vertical`) puts every number in one fixed column and every phrase in a second column, so the phrases start on the
+// same line, are a little larger, and the rows share the height of the card. For short figures only ("46", "44", "0.4%").
+export function Kpis({ kpis, label, vertical = false, columns = 3, stacked = false, aligned = false }: { kpis: Kpi[]; label: string; vertical?: boolean; columns?: 3 | 4; stacked?: boolean; aligned?: boolean }) {
+  const bold = aligned && !stacked; // bold phrase beside a 40 px number
+  const grid = vertical && bold;
   return (
     <div
       role="group"
       aria-label={label}
       className={cn(
-        "overflow-hidden rounded-xl bg-card shadow-sm ring-1 ring-foreground/10",
+        "w-full overflow-hidden rounded-xl bg-card shadow-sm ring-1 ring-foreground/10",
         vertical ? "flex w-full flex-col divide-y" : columns === 4 ? "grid divide-y lg:grid-cols-4 lg:divide-x lg:divide-y-0" : "grid divide-y sm:grid-cols-3 sm:divide-x sm:divide-y-0",
       )}
     >
@@ -78,8 +83,8 @@ export function Kpis({ kpis, label, vertical = false, columns = 3, stacked = fal
               </span>
             ) : (
               <>
-                <span className={cn(num, numberClass(k, n))}>{k.count}</span>
-                <span className="text-sm text-muted-foreground"><SignedLabel text={k.label} /></span>
+                <span className={cn(num, bold && "min-w-0 text-[40px]", numberClass(k, n))}>{k.count}</span>
+                <span className={cn("text-muted-foreground", bold ? "text-lg leading-tight font-bold text-foreground" : "text-sm")}><SignedLabel text={k.label} /></span>
               </>
             )}
             {k.onPick ? <span aria-hidden className={cn("absolute bg-primary transition-opacity", vertical ? "inset-y-0 left-0 w-0.5" : "inset-x-0 bottom-0 h-0.5", k.on ? "opacity-100" : "opacity-0")} /> : null}
@@ -92,17 +97,17 @@ export function Kpis({ kpis, label, vertical = false, columns = 3, stacked = fal
             aria-pressed={!!k.on}
             aria-label={`${k.count} ${k.label}. ${k.note}`}
             onClick={k.onPick}
-            className={cn(base, "py-5 transition-colors hover:bg-muted focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", vertical && "flex-1 py-4")}
+            className={cn(base, "py-5 transition-colors hover:bg-muted focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", vertical && "flex-1 py-4", grid && "grid w-full grid-cols-[9rem_1fr] gap-x-6")}
           >
             {inner}
           </button>
         ) : (
-          <div key={k.key} className={cn(base, "py-5", vertical && "flex-1 py-4")}>
+          <div key={k.key} className={cn(base, "py-5", vertical && "flex-1 py-4", grid && "grid w-full grid-cols-[9rem_1fr] gap-x-6")}>
             {inner}
           </div>
         );
         return (
-          <Tip key={k.key} text={k.note} block>
+          <Tip key={k.key} text={k.note} block className={grid ? "flex flex-1" : undefined}>
             {node}
           </Tip>
         );
