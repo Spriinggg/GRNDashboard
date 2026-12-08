@@ -66,7 +66,7 @@ export function OutletMap({ pins, selected, onSelect, onClear, legend, help, tit
 
   return (
     <Card className="w-full gap-3 p-5 shadow-sm">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
         <h2 className="text-base font-semibold">{title}</h2>
         <div className="relative order-last w-full sm:order-none sm:w-60">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -132,7 +132,7 @@ export function OutletMap({ pins, selected, onSelect, onClear, legend, help, tit
             </ul>
           ) : null}
         </div>
-        <div role="group" aria-label="Map area" className="flex gap-1 rounded-lg bg-muted p-1">
+        <div role="group" aria-label="Map area" className="ml-auto flex gap-1 rounded-lg bg-muted p-1">
           {regions.map((r) => (
             <button
               key={r.key}

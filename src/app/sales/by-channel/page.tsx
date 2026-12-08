@@ -86,7 +86,8 @@ function SalesByChannel() {
   const pct = (v: number) => (total ? Math.round((v / total) * 100) : 0);
 
   // From gross sales to net settlement for the selected channels. Always in ringgit, whatever the Measure is.
-  const derive = view.derive.filter((d) => sel.includes(d.key) && d.gross > 0);
+  // A channel with fees but no sales (Shopee invoices for a month whose Shopee sales were never uploaded) is still shown: the fees are real.
+  const derive = view.derive.filter((d) => sel.includes(d.key) && (d.gross > 0 || feesOf(d) > 0));
   const dTot = derive.reduce((a, d) => ({ gross: a.gross + d.gross, net: a.net + d.net, sc: a.sc + d.sc, sst: a.sst + d.sst, fees: a.fees + feesOf(d), settle: a.settle + settlementOf(d) }), { gross: 0, net: 0, sc: 0, sst: 0, fees: 0, settle: 0 });
 
   // Largest outlet first until a person sorts by a column. Ten outlets a page.

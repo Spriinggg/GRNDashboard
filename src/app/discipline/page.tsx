@@ -20,6 +20,7 @@ import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components
 import { useTableView } from "@/hooks/use-table-view";
 import { RM, dKey, fmtD, fmtS, norm, signTone } from "@/lib/calc";
 import { dayRows } from "@/lib/checks";
+import { summaryDayRows } from "@/lib/day-summary";
 import type { DayRow } from "@/lib/checks";
 import { NO_SPAN, datePresets, dowText, fromIso, inFilter, isOpen, spanText, todaySpan, type DateSpan, type Dow } from "@/lib/date-span";
 import { todayIso } from "@/lib/today";
@@ -37,16 +38,25 @@ const T_STATE: { value: TState; label: string }[] = [
 ];
 
 export default function Discipline() {
-  const { store, grnDocs, setOutlet, bounds, ensureRange } = useData();
+  const { store, grnDocs, setOutlet, bounds, ensureRange, daySummary, ensureSummary, rebuildSummary } = useData();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [show, setShow] = useState("all");
   const [span, setSpan] = useState<DateSpan>(todaySpan);
   const [dow, setDow] = useState<Dow>("all");
-  // Days older than the first month load when their dates are asked for. With no dates chosen every saved day is wanted.
+  // The short summary of every saved day (day_summary) is read once. When it is complete this page needs nothing else, so it does not read every
+  // full day (that took over a minute). Until then, or when the table is not there, the page reads the full days as it always did.
   useEffect(() => {
+    void ensureSummary();
+  }, [ensureSummary]);
+  const summaryReady = daySummary.status === "ready";
+  // Days older than the first month load when their dates are asked for. With no dates chosen every saved day is wanted, unless the summary
+  // stands in for them. With dates chosen those days still load in full, because the GRN cross-check below reads them.
+  useEffect(() => {
+    if (daySummary.status === "idle" || daySummary.status === "loading") return; // wait until it is known whether the summary can be used
+    if (summaryReady && isOpen(span)) return;
     void ensureRange(span);
-  }, [ensureRange, span]);
+  }, [ensureRange, span, daySummary.status, summaryReady]);
   const [picked, setPicked] = useState("all"); // an outlet name from the map, or "all"
   const clearPick = useCallback(() => setPicked("all"), []);
   // The charts filter the table too: a check that is missing, or one day.
@@ -58,7 +68,7 @@ export default function Discipline() {
   const [tgrn, setTgrn] = useState<TState>("all");
   const [tded, setTded] = useState<TState>("all");
 
-  const rows = useMemo(() => dayRows(store, grnDocs), [store, grnDocs]);
+  const rows = useMemo(() => (summaryReady ? summaryDayRows(daySummary.rows, grnDocs) : dayRows(store, grnDocs)), [summaryReady, daySummary.rows, store, grnDocs]);
   // The outlet can be chosen on the map, in the grid or here. All three set the same filter.
   const outletOptions = useMemo(() => [{ value: "all", label: "All outlets" }, ...[...new Set(rows.map((r) => r.outlet))].sort((a, b) => a.localeCompare(b)).map((n) => ({ value: n, label: n }))], [rows]);
   const pickedKey = picked === "all" ? "" : norm(picked);
@@ -111,6 +121,9 @@ export default function Discipline() {
   }, [scoped, dayList]);
   const gridRows = gridAll.slice(0, GRID_MAX);
 
+  // One outlet on one day is one "outlet day", so the total is roughly outlets × calendar days.
+  const scopedOutlets = new Set(scoped.map((r) => r.ok)).size;
+  const scopedDays = new Set(scoped.map((r) => r.iso)).size;
   const missingDays = scoped.filter((r) => !r.complete).length;
   const outletsMissing = new Set(scoped.filter((r) => !r.complete).map((r) => r.ok)).size;
 
@@ -162,6 +175,17 @@ export default function Discipline() {
     <>
       <PageHeader title="Count & GRN" subtitle={`Do the outlets count daily and record goods received? · ${rows.length.toLocaleString("en")} outlet days loaded (one row for each outlet on each day)`} />
 
+      {daySummary.status === "incomplete" ? (
+        <Card className="flex-row flex-wrap items-center justify-between gap-3 p-4 shadow-sm">
+          <p className="text-sm">
+            <b>The short summary is not complete</b> ({daySummary.mismatch.toLocaleString("en")} {daySummary.mismatch === 1 ? "day differs" : "days differ"} from what is saved), so this page is reading every full day. It is slow. Build the summary once to make it fast.
+          </p>
+          <Button size="sm" onClick={() => void rebuildSummary()}>
+            Build summary
+          </Button>
+        </Card>
+      ) : null}
+
       <FilterBar
         active={[
           ...(picked !== "all" ? [{ key: "outlet", label: `Outlet: ${picked}`, onClear: () => setPicked("all") }] : []),
@@ -192,19 +216,19 @@ export default function Discipline() {
       </FilterBar>
 
       <section aria-label="Summary" className="flex flex-col gap-2">
-        <div className="grid gap-4 md:grid-cols-12">
-          <div className="flex md:col-span-5">
+        <div className="flex flex-col gap-4">
+          <div className="flex">
             <Kpis
-              vertical
+              aligned
               label="Counting and receiving"
               kpis={[
-                { key: "missing", label: "outlet days with a missing check", count: missingDays, note: "A day where the stock count, the GRN or the POS deductions are missing.", tone: "warning", on: show === "missing", onPick: () => toggleShow("missing") },
-                { key: "ok", label: "complete outlet days", count: scoped.length - missingDays, note: "Stock counted, GRN posted and POS deductions present.", on: show === "ok", onPick: () => toggleShow("ok") },
-                { key: "outlets", label: `of ${nOutlets || 0} outlets with a gap`, count: outletsMissing, note: "Outlets that have at least one day with a missing check in these dates." },
+                { key: "total", label: `outlets · ${scopedDays} days`, count: scopedOutlets, note: `${scopedDays ? `${dayList[0].label} to ${dayList[dayList.length - 1].label}. ` : ""}${scopedOutlets} outlets over ${scopedDays} days make ${scoped.length.toLocaleString("en")} outlet days: one outlet on one day is one outlet day, so this is not ${scoped.length.toLocaleString("en")} calendar days.` },
+                { key: "missing", label: `of ${scopedOutlets} outlets incomplete per day`, count: scopedDays ? Math.round(missingDays / scopedDays) : 0, note: `${missingDays.toLocaleString("en")} outlet days with a missing check (stock count, GRN or POS deductions), spread over ${scopedDays} days.`, tone: "warning", on: show === "missing", onPick: () => toggleShow("missing") },
+                { key: "ok", label: "of days fully complete", sign: scoped.length - missingDays, count: `${scoped.length ? (((scoped.length - missingDays) / scoped.length) * 100).toFixed(1) : "0.0"}%`, note: `${(scoped.length - missingDays).toLocaleString("en")} of ${scoped.length.toLocaleString("en")} outlet days have the stock count, the GRN and the POS deductions.`, on: show === "ok", onPick: () => toggleShow("ok") },
               ]}
             />
           </div>
-          <div className="flex md:col-span-7">
+          <div className="flex">
             <OutletMap
               pins={pins}
               selected={picked === "all" ? "" : picked}
