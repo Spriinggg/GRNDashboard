@@ -263,7 +263,7 @@ export default function Discipline() {
         </section>
       </Card>
 
-      <WeeklyCompliance />
+      <WeeklyCompliance span={span} />
 
       <Card className="gap-0 p-0 shadow-sm">
         <div className="flex flex-wrap items-center gap-2 px-4 pt-4 pb-3">
