@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LoadRing } from "@/components/load-ring";
+import { DancingRobot } from "@/components/dancing-robot";
 
 // Kind words that change every few seconds while someone waits, so a slow moment feels looked after rather than stuck.
 const SWEET = [
@@ -30,12 +30,27 @@ export function SweetLine({ className }: { className?: string }) {
   );
 }
 
-// The ring, what is being loaded, and a kind line. Shared by the first load of the data and by every change of page.
-// `value` is 0 to 1, or null when the progress is not known yet (the ring then turns).
+// A slim progress bar below the robot. It fills to `value` (0 to 1), or drifts along as an indeterminate shimmer when the amount is not known yet.
+function ProgressBar({ value }: { value: number | null }) {
+  const known = value != null;
+  const pct = known ? Math.max(4, Math.min(100, Math.round(value * 100))) : 100;
+  return (
+    <div className="h-1.5 w-40 overflow-hidden rounded-full bg-muted">
+      <div
+        className={`h-full rounded-full bg-primary transition-[width] duration-500 ease-out ${known ? "" : "animate-pulse"}`}
+        style={{ width: `${pct}%` }}
+      />
+    </div>
+  );
+}
+
+// The dancing robot, a progress bar, what is being loaded, and a kind line. Shared by the first load of the data and by every change of page.
+// `value` is 0 to 1, or null when the progress is not known yet (the bar then drifts).
 export function LoadingCard({ value, title, detail }: { value: number | null; title: string; detail?: string }) {
   return (
     <div className="flex w-full max-w-xs flex-col items-center gap-4 rounded-2xl border bg-card px-8 py-7 text-center shadow-lg">
-      <LoadRing value={value} size={104} />
+      <DancingRobot size={116} className="text-primary" />
+      <ProgressBar value={value} />
       <div>
         <p className="text-base font-semibold">{title}</p>
         {detail ? <p className="mt-0.5 text-sm text-muted-foreground tabular-nums">{detail}</p> : null}
