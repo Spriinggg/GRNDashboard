@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/data-provider";
-import { CHECK_LABEL, CheckBars, DayGrid, GapTrend } from "@/components/discipline-charts";
-import type { CheckKey, DayPoint, GridRow } from "@/components/discipline-charts";
+import { CHECK_LABEL, CheckBars, GapTrend } from "@/components/discipline-charts";
+import type { CheckKey, DayPoint } from "@/components/discipline-charts";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { FilterSearchSelect, FilterSelect } from "@/components/filter-select";
 import { GrnCrossCheck } from "@/components/grn-recon";
@@ -104,23 +104,6 @@ export default function Discipline() {
     const mine = scoped.filter((r) => r.iso === d.iso);
     return { ...d, count: mine.filter((r) => !r.counted).length, grn: mine.filter((r) => !r.grn).length, ded: mine.filter((r) => !r.ded).length, days: mine.length, complete: mine.filter((r) => r.complete).length };
   });
-  const GRID_MAX = 12;
-  const gridAll: GridRow[] = useMemo(() => {
-    const byOutlet = new Map<string, DayRow[]>();
-    scoped.forEach((r) => byOutlet.set(r.ok, [...(byOutlet.get(r.ok) ?? []), r]));
-    return [...byOutlet.entries()]
-      .map(([key, list]) => ({
-        key,
-        name: list[0].outlet,
-        missing: list.filter((r) => !r.complete).length,
-        cells: dayList.map((d) => {
-          const r = list.find((x) => x.iso === d.iso);
-          return r ? { iso: r.iso, count: r.counted, grn: r.grn, ded: r.ded } : null;
-        }),
-      }))
-      .sort((a, b) => b.missing - a.missing || a.name.localeCompare(b.name));
-  }, [scoped, dayList]);
-  const gridRows = gridAll.slice(0, GRID_MAX);
 
   // One outlet on one day is one "outlet day", so the total is roughly outlets × calendar days.
   const scopedOutlets = new Set(scoped.map((r) => r.ok)).size;
@@ -175,8 +158,6 @@ export default function Discipline() {
   return (
     <>
       <PageHeader title="Count & GRN" subtitle={`Do the outlets count daily and record goods received? · ${rows.length.toLocaleString("en")} outlet days loaded (one row for each outlet on each day)`} />
-
-      <WeeklyCompliance />
 
       {daySummary.status === "incomplete" ? (
         <Card className="flex-row flex-wrap items-center justify-between gap-3 p-4 shadow-sm">
@@ -282,34 +263,7 @@ export default function Discipline() {
         </section>
       </Card>
 
-      <Card className="gap-3 p-6 shadow-sm">
-        <section aria-label="Outlets by day">
-          <div className="mb-3">
-            <h2 className="text-base font-semibold">Outlets by day</h2>
-            <p className="text-xs text-muted-foreground">
-              {gridAll.length > GRID_MAX ? `The ${GRID_MAX} outlets with the most gaps of ${gridAll.length}. ` : ""}
-              Look along a row for an outlet that keeps slipping and down a column for a bad day. Click a name to look at that outlet, or a square to open that day.
-            </p>
-          </div>
-          <DayGrid
-            rows={gridRows}
-            days={dayList}
-            picked={pickedKey}
-            day={day}
-            onPickOutlet={(key) => setPicked((p) => (norm(p) === key ? "all" : (gridAll.find((g) => g.key === key)?.name ?? "all")))}
-            onPickCell={(key, iso) => {
-              setPicked(gridAll.find((g) => g.key === key)?.name ?? "all");
-              setDay(iso);
-            }}
-            label={`${gridRows.length} outlets by ${dayList.length} days, each square showing whether every check was done.`}
-          />
-          <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1.5"><i aria-hidden className="inline-flex size-2.5 items-center justify-center rounded-[3px] bg-success/30 text-[8px] leading-none font-bold">✓</i> Every check done</span>
-            <span className="flex items-center gap-1.5"><i aria-hidden className="inline-flex size-2.5 items-center justify-center rounded-[3px] bg-warning/60 text-[8px] leading-none font-bold">!</i> Something missing</span>
-            <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-[3px] bg-muted/50 ring-1 ring-border" /> No file that day</span>
-          </p>
-        </section>
-      </Card>
+      <WeeklyCompliance />
 
       <Card className="gap-0 p-0 shadow-sm">
         <div className="flex flex-wrap items-center gap-2 px-4 pt-4 pb-3">
