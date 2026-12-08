@@ -14,7 +14,7 @@ import { FilterSearch } from "@/components/sales-ui";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toIsoDate } from "@/lib/calc";
-import { fromIso } from "@/lib/date-span";
+import { fromIso, type DateSpan } from "@/lib/date-span";
 import { HQ } from "@/lib/hq-outlets";
 import { outletLocations } from "@/lib/outlet-locations";
 import { addDaysIso, todayIso } from "@/lib/today";
@@ -77,11 +77,20 @@ function CellView({ c }: { c: Cell }) {
   );
 }
 
-export function WeeklyCompliance() {
+// `span` is the page's date filter. When it is set, the board jumps to the week that holds the end of that range (or its
+// start, if only a start is chosen), so the board follows the dates picked above. The ← / → / This week buttons still work;
+// changing the filter again moves the board again. With no filter it opens on the week that holds today, as before.
+export function WeeklyCompliance({ span }: { span?: DateSpan }) {
   const { store, checklist, ensureRange } = useData();
   const today = todayIso();
-  const [weekStart, setWeekStart] = useState(() => sundayOf(today));
+  const focusIso = span?.to || span?.from || "";
+  const [weekStart, setWeekStart] = useState(() => sundayOf(focusIso || today));
   const [q, setQ] = useState("");
+
+  // Follow the page's date filter: move to its week whenever it changes, and back to today's week when it is cleared.
+  useEffect(() => {
+    setWeekStart(sundayOf(focusIso || today));
+  }, [focusIso, today]);
 
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDaysIso(weekStart, i)), [weekStart]);
   // The chosen week's full days are read so openDoc/closeDoc/grns are in the store (the summary does not carry them).
