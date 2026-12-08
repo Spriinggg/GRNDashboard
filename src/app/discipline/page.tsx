@@ -14,6 +14,7 @@ import { OutletMap } from "@/components/outlet-map";
 import { PageHeader } from "@/components/page-header";
 import { Chip, FilterBar, FilterSearch } from "@/components/sales-ui";
 import { SortHead, TablePagination } from "@/components/table-parts";
+import { WeeklyCompliance } from "@/components/weekly-compliance";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
@@ -174,6 +175,8 @@ export default function Discipline() {
   return (
     <>
       <PageHeader title="Count & GRN" subtitle={`Do the outlets count daily and record goods received? · ${rows.length.toLocaleString("en")} outlet days loaded (one row for each outlet on each day)`} />
+
+      <WeeklyCompliance />
 
       {daySummary.status === "incomplete" ? (
         <Card className="flex-row flex-wrap items-center justify-between gap-3 p-4 shadow-sm">
