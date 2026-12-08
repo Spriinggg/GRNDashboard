@@ -8,6 +8,7 @@
 import { Wrench } from "lucide-react";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { DancingRobot } from "@/components/dancing-robot";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/lib/supabase";
 
@@ -92,8 +93,10 @@ function MaintenanceScreen({ m }: { m: Maint }) {
   return (
     <div className="grid min-h-svh place-items-center bg-gradient-to-b from-primary/[0.07] to-background p-4">
       <div className="w-full max-w-md space-y-4 rounded-2xl border bg-card p-8 text-center shadow-sm">
-        <div className="mx-auto grid size-14 place-items-center rounded-full bg-primary/10 text-primary">
-          <Wrench aria-hidden className="size-7" />
+        <DancingRobot size={120} className="mx-auto text-primary" />
+        <div className="mx-auto -mt-2 flex items-center justify-center gap-1.5 text-xs font-medium text-primary">
+          <Wrench aria-hidden className="size-3.5" />
+          <span>Our robot is on the job</span>
         </div>
         <h1 className="font-display text-xl font-bold">We’re doing some maintenance</h1>
         <p className="text-sm text-muted-foreground">{m.message || "The dashboard is being updated. Please check back in a little while — your data is safe."}</p>
