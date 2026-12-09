@@ -116,6 +116,19 @@ export function ingestCount(store: Store, R: Row[]): string[] {
   });
   if (hr >= 0) return ingestCountFlat(store, R, hr);
 
+  // A sheet can also hold several documents one under the other ("(1 of 2)", "(2 of 2)"). Each starts at its own "Document No." line and is
+  // read on its own, with its own status, number, date and items, so a cancelled document above a posted one cannot hide it or lend it items.
+  const starts = R.flatMap((row, i) => (S((row || [])[0]) === 'Document No.' ? [i] : []));
+  if (starts.length < 2) return ingestCountDocument(store, R);
+  const keys = new Set<string>();
+  starts.forEach((start, n) => {
+    for (const key of ingestCountDocument(store, R.slice(start, starts[n + 1] ?? R.length))) keys.add(key);
+  });
+  return [...keys];
+}
+
+// One count document: the header block (document number, date, status, branch), then its item table.
+function ingestCountDocument(store: Store, R: Row[]): string[] {
   const meta: { doc?: string; date?: string; branch?: string; status?: string } = {};
   let hi = -1;
   for (let i = 0; i < R.length; i++) {
