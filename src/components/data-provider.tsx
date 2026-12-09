@@ -8,7 +8,7 @@ import { useAuth } from "@/components/auth-provider";
 import { supabase } from "@/lib/supabase";
 import { datesFor, firstKeyWithItems, toIsoDate } from "@/lib/calc";
 import { NO_SPAN, type DateSpan } from "@/lib/date-span";
-import { detect, ensure, ingestCount, ingestMovement, ingestSales, rowsOf, takeSkipped } from "@/lib/parse";
+import { detect, ensure, ingestCountWorkbook, ingestMovement, ingestSales, notPostedText, rowsOf, takeNotPosted, takeSkipped } from "@/lib/parse";
 import { anomaliesOf } from "@/lib/anomaly-lines";
 import { HQ, HQ_KEYS } from "@/lib/hq-outlets";
 import { withRetry } from "@/lib/retry";
@@ -660,7 +660,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
                 }
               } else if (wb) {
                 const R = rowsOf(wb);
-                if (k === "stockcount") mine.push(...ingestCount(draft, R));
+                if (k === "stockcount") mine.push(...ingestCountWorkbook(draft, wb)); // every sheet: one file can hold a count for each day
                 else if (k === "movement") mine.push(...ingestMovement(draft, R));
                 else if (k === "sales") mine.push(...ingestSales(draft, R));
                 else if (k === "apporders") mine.push(...ingestAppOrders(draft, R));
@@ -677,7 +677,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
                 }
                 if (k !== "checklist" && !mine.length) {
                   const left = takeSkipped();
-                  failed.push({ name: f.name, detail: left.length ? `None of the outlets in this file are among the 46 HQ outlets, so nothing was kept: ${left.map((x) => `${x.name} (${x.reason})`).join("; ")}.` : "The file was recognised, but no outlet or date could be read from it." });
+                  const unposted = takeNotPosted();
+                  failed.push({ name: f.name, detail: left.length ? `None of the outlets in this file are among the 46 HQ outlets, so nothing was kept: ${left.map((x) => `${x.name} (${x.reason})`).join("; ")}.` : unposted.length ? `Every count document in this file was not posted (${notPostedText(unposted)}), so nothing was kept.` : "The file was recognised, but no outlet or date could be read from it." });
                   continue;
                 }
                 if (k) {
@@ -694,6 +695,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           // Names in the file that are not HQ outlets were left out. Say so, so nobody wonders where they went.
           const left = takeSkipped();
           if (left.length) notes.push({ name: f.name, detail: `Left out because they are not one of the 46 HQ outlets: ${left.map((x) => `${x.name} (${x.reason})`).join("; ")}.` });
+          // Only a posted count is kept. Say how many documents were skipped, so nobody wonders why a count is missing.
+          const unposted = takeNotPosted();
+          if (unposted.length) notes.push({ name: f.name, detail: `Skipped because they were not posted counts: ${notPostedText(unposted)}.` });
           read.days = mine.length;
           for (const key of mine) {
             touched.add(key);

@@ -34,8 +34,9 @@ export function timeOf(v: unknown): string {
   return S(v).split(' ').slice(1).join(' ');
 }
 
-export const rowsOf = (wb: XLSX.WorkBook): Row[] =>
-  XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: null }) as Row[];
+const rowsOfSheet = (wb: XLSX.WorkBook, name: string): Row[] =>
+  XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null }) as Row[];
+export const rowsOf = (wb: XLSX.WorkBook): Row[] => rowsOfSheet(wb, wb.SheetNames[0]);
 
 export function detect(wb: XLSX.WorkBook): 'movement' | 'stockcount' | 'sales' | 'apporders' | 'checklist' | null {
   const first = wb.SheetNames[0] || '';
@@ -60,6 +61,25 @@ export function takeSkipped(): { name: string; reason: string; count: number }[]
   skipped.clear();
   return out;
 }
+
+// Only a POSTED count is a count. A cancelled (or any other not posted) document is skipped, so it never makes a day "counted" and never
+// becomes the closing count of a day. The documents are listed here by status, each once even if the file shows it on two sheets, so the
+// person who uploaded the file can be told. A file with no Status at all (an older export) is read as before. takeNotPosted clears the list.
+const notPosted = new Map<string, Set<string>>();
+const isPosted = (status: string) => status === '' || status.toUpperCase() === 'POSTED';
+function noteNotPosted(status: string, doc: string) {
+  const s = status.toUpperCase();
+  if (!notPosted.has(s)) notPosted.set(s, new Set());
+  notPosted.get(s)!.add(doc);
+}
+export function takeNotPosted(): { status: string; count: number }[] {
+  const out = [...notPosted.entries()].map(([status, docs]) => ({ status, count: docs.size }));
+  notPosted.clear();
+  return out;
+}
+/** "3 cancelled documents, 1 draft document" */
+export const notPostedText = (list: { status: string; count: number }[]) =>
+  list.map((x) => `${x.count} ${x.status.toLowerCase()} document${x.count === 1 ? '' : 's'}`).join(', ');
 
 export function ensure(store: Store, key: string, disp: unknown, date: string): Day {
   const check = HQ.check(disp);
@@ -96,16 +116,19 @@ export function ingestCount(store: Store, R: Row[]): string[] {
   });
   if (hr >= 0) return ingestCountFlat(store, R, hr);
 
-  const meta: { doc?: string; date?: string; branch?: string } = {};
+  const meta: { doc?: string; date?: string; branch?: string; status?: string } = {};
   let hi = -1;
   for (let i = 0; i < R.length; i++) {
     const k = S(R[i][0]);
     if (k === 'Document No.') meta.doc = S(R[i][1]);
     else if (k === 'Document Date') meta.date = dateOf(R[i][1]);
     else if (k === 'Branch Name') meta.branch = S(R[i][1]);
+    else if (k === 'Status') meta.status = S(R[i][1]);
     else if (k === 'No.') { hi = i; break; }
   }
   if (!meta.branch || hi < 0) return [];
+  const status = meta.status || '';
+  if (!isPosted(status)) { noteNotPosted(status, meta.doc || ''); return []; }
   const items: Item[] = [];
   for (let i = hi + 1; i < R.length; i++) {
     const code = S(R[i][1]);
@@ -121,12 +144,22 @@ export function ingestCount(store: Store, R: Row[]): string[] {
   return store[key] ? [key] : []; // a store that is not an HQ outlet is not kept
 }
 
+// A stock count workbook can hold one sheet for each day (an export of a week of counts for one outlet). Every sheet is read, not only the
+// first, so no day is left out. A sheet that is not a count (a summary page) gives no days and is ignored.
+export function ingestCountWorkbook(store: Store, wb: XLSX.WorkBook): string[] {
+  const keys = new Set<string>();
+  for (const name of wb.SheetNames) {
+    for (const key of ingestCount(store, rowsOfSheet(wb, name))) keys.add(key);
+  }
+  return [...keys];
+}
+
 // The flat "All Items" stock-count sheet: one row per item, with the document, branch and date as columns, covering
 // many outlets and days (a week of counts) in one file. Columns are found by name, so a reordered export still reads.
 function ingestCountFlat(store: Store, R: Row[], hr: number): string[] {
   const H = (R[hr] || []).map(S);
   const col = (name: string) => H.indexOf(name);
-  const cDoc = col('Document No.'), cDate = col('Document Date'), cBranch = col('Branch Name');
+  const cDoc = col('Document No.'), cDate = col('Document Date'), cBranch = col('Branch Name'), cStatus = col('Status');
   const cCode = col('Item Code'), cDesc = col('Description'), cCat = col('Category');
   const cSys = col('Inventory Balance'), cUom = col('Inventory Balance UOM'), cPhys = col('Count Quantity');
   const cVarq = col('Variance (Quantity)'), cVarrm = col('Variance Value (RM)');
@@ -142,6 +175,8 @@ function ingestCountFlat(store: Store, R: Row[], hr: number): string[] {
     const date = dateOf(row[cDate]);
     const doc = S(row[cDoc]);
     if (!branch || !date || unsafe(doc)) continue;
+    const status = cStatus >= 0 ? S(row[cStatus]) : '';
+    if (!isPosted(status)) { noteNotPosted(status, doc); continue; } // a cancelled document is not a count
     const key = norm(branch) + '|' + date;
     const d = ensure(store, key, branch, date);
     if (!store[key]) continue; // not an HQ outlet, so not kept
