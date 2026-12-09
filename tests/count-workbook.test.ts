@@ -135,3 +135,70 @@ test("the words for the dialog", () => {
   assert.equal(notPostedText([{ status: "CANCELLED", count: 3 }]), "3 cancelled documents");
   assert.equal(notPostedText([{ status: "CANCELLED", count: 1 }, { status: "DRAFT", count: 2 }]), "1 cancelled document, 2 draft documents");
 });
+
+// Several documents one under the other in one sheet, each with its own "(n of m)" title, header block and item table.
+const docRows = (n: number, of: number, doc: string, date: string, status: string, codes: string[]) => [
+  [`Raw Material Stock Count Details (${n} of ${of})`],
+  ["Document No.", doc],
+  ["Document Date", date],
+  ["Status", status],
+  ["Branch Name", "DPULZE SHOPPING CENTRE"],
+  ["Storage Name", "DPULZE SHOPPING CENTRE [RM]"],
+  [],
+  ["No.", "Item Code", "Description", "Category", "Sub Category", "Inventory Balance", "Inventory Balance UOM", "Count Quantity", "Count Quantity UOM", "Inventory Value (RM)", "Variance (Quantity)", "Variance (UOM)", "Variance Percentage (%)", "Variance Value (RM)"],
+  ...(codes.length ? codes.map((c, i) => [i + 1, c, "Item " + c, "FOOD", null, 10, "PC", 8, "PC", 5, -2, "PC", -20, -1]) : [["Total Row Count", 0]]),
+  [],
+];
+const stacked = (...docs: ReturnType<typeof docRows>[]) => book([["10082026", XLSX.utils.aoa_to_sheet(docs.flat())]]);
+const DAY = "DPULZESHOPPINGCENTRE|10/08/2026";
+
+test("a cancelled document above a posted one in the same sheet does not hide the posted one", () => {
+  takeNotPosted();
+  const store: Store = {};
+  const wb = stacked(docRows(1, 2, "doc-1", "10/08/2026", "CANCELLED", []), docRows(2, 2, "doc-2", "10/08/2026", "POSTED", ["USRW00001", "USRW00002", "USRW00003"]));
+  assert.deepEqual(ingestCountWorkbook(store, wb), [DAY]);
+  assert.equal(store[DAY].nCounts, 1);
+  assert.equal(store[DAY].closeDoc, "doc-2");
+  assert.equal(store[DAY].items?.length, 3);
+  assert.deepEqual(takeNotPosted(), [{ status: "CANCELLED", count: 1 }]);
+});
+
+test("a cancelled document below a posted one does not lend its items to the posted one", () => {
+  takeNotPosted();
+  const store: Store = {};
+  const wb = stacked(docRows(1, 2, "doc-1", "10/08/2026", "POSTED", ["USRW00001", "USRW00002"]), docRows(2, 2, "doc-2", "10/08/2026", "CANCELLED", ["USRW00003", "USRW00004", "USRW00005"]));
+  ingestCountWorkbook(store, wb);
+  assert.equal(store[DAY].nCounts, 1);
+  assert.equal(store[DAY].closeDoc, "doc-1");
+  assert.equal(store[DAY].items?.length, 2);
+  assert.deepEqual(takeNotPosted(), [{ status: "CANCELLED", count: 1 }]);
+});
+
+test("two posted documents in one sheet are two counts, and the later one is the closing count", () => {
+  takeNotPosted();
+  const store: Store = {};
+  const wb = stacked(docRows(1, 2, "doc-1", "10/08/2026", "POSTED", ["USRW00001"]), docRows(2, 2, "doc-2", "10/08/2026", "POSTED", ["USRW00002", "USRW00003"]));
+  assert.deepEqual(ingestCountWorkbook(store, wb), [DAY]);
+  assert.equal(store[DAY].nCounts, 2);
+  assert.equal(store[DAY].openDoc, "doc-1");
+  assert.equal(store[DAY].closeDoc, "doc-2");
+  assert.equal(store[DAY].items?.length, 2);
+});
+
+test("documents of different days stacked in one sheet each go to their own day", () => {
+  takeNotPosted();
+  const store: Store = {};
+  const wb = stacked(docRows(1, 2, "doc-1", "10/08/2026", "POSTED", ["USRW00001"]), docRows(2, 2, "doc-2", "11/08/2026", "POSTED", ["USRW00002", "USRW00003"]));
+  assert.deepEqual(ingestCountWorkbook(store, wb).sort(), ["DPULZESHOPPINGCENTRE|10/08/2026", "DPULZESHOPPINGCENTRE|11/08/2026"]);
+  assert.equal(store["DPULZESHOPPINGCENTRE|10/08/2026"].items?.length, 1);
+  assert.equal(store["DPULZESHOPPINGCENTRE|11/08/2026"].items?.length, 2);
+});
+
+test("a sheet whose documents are all cancelled makes no day", () => {
+  takeNotPosted();
+  const store: Store = {};
+  const wb = stacked(docRows(1, 2, "doc-1", "10/08/2026", "CANCELLED", []), docRows(2, 2, "doc-2", "10/08/2026", "CANCELLED", ["USRW00001"]));
+  assert.deepEqual(ingestCountWorkbook(store, wb), []);
+  assert.equal(store[DAY], undefined);
+  assert.deepEqual(takeNotPosted(), [{ status: "CANCELLED", count: 2 }]);
+});
