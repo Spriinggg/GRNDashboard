@@ -16,8 +16,9 @@ const line = (k: string, v: React.ReactNode) => (
   </p>
 );
 
-export type CheckKey = "count" | "grn" | "ded";
-export const CHECK_LABEL: Record<CheckKey, string> = { count: "Stock count", grn: "GRN", ded: "POS deductions" };
+// The two checks a day is judged on. A GRN is a delivery record, so it is not one of them: a day without a GRN is a day with no delivery.
+export type CheckKey = "count" | "ded";
+export const CHECK_LABEL: Record<CheckKey, string> = { count: "Stock count", ded: "POS deductions" };
 
 export type CheckRow = { key: CheckKey; done: number; total: number };
 
@@ -61,7 +62,7 @@ export function CheckBars({ rows, selected, onPick, label }: { rows: CheckRow[];
   );
 }
 
-export type DayPoint = { iso: string; label: string; sub: string; count: number; grn: number; ded: number; days: number; complete: number };
+export type DayPoint = { iso: string; label: string; sub: string; count: number; ded: number; days: number; complete: number };
 
 // One column for each day. The column is stacked by the checks that were missing, counted over the outlets, so a tall column is a
 // day when a lot went wrong. Click a column to show only that day in the table.
@@ -96,7 +97,6 @@ export function GapTrend({ data, selected, onPick, label }: { data: DayPoint[]; 
                   <p className="mb-1 font-semibold">{d.label} <span className="font-normal text-muted-foreground">{d.sub}</span></p>
                   {line("Complete", `${d.complete} of ${d.days}`)}
                   {line("Stock count missing", String(d.count))}
-                  {line("GRN missing", String(d.grn))}
                   {line("POS deductions missing", String(d.ded))}
                   <p className="mt-1.5 text-primary">{d.iso === selected ? "Click to show every day" : "Click to show only this day"}</p>
                 </div>
@@ -105,9 +105,6 @@ export function GapTrend({ data, selected, onPick, label }: { data: DayPoint[]; 
           />
           <Bar dataKey="count" stackId="gap" fill="var(--muted-foreground)" isAnimationActive={!reduce}>
             {data.map((d) => <Cell key={d.iso} fillOpacity={0.75 * fade(d.iso)} />)}
-          </Bar>
-          <Bar dataKey="grn" stackId="gap" fill="var(--warning)" isAnimationActive={!reduce}>
-            {data.map((d) => <Cell key={d.iso} fillOpacity={fade(d.iso)} />)}
           </Bar>
           <Bar dataKey="ded" stackId="gap" fill="var(--muted-foreground)" radius={[3, 3, 0, 0]} isAnimationActive={!reduce}>
             {data.map((d) => <Cell key={d.iso} fillOpacity={0.4 * fade(d.iso)} />)}
@@ -150,7 +147,7 @@ export function DayGrid({ rows, days, picked, day, onPickOutlet, onPickCell, lab
                 </button>
                 <div className="grid gap-[3px]" style={{ gridTemplateColumns: cols }}>
                   {r.cells.map((cell, i) => {
-                    const ok = cell && cell.count && cell.grn && cell.ded;
+                    const ok = cell && cell.count && cell.ded;
                     return (
                       <button
                         key={days[i].iso}
@@ -181,7 +178,7 @@ export function DayGrid({ rows, days, picked, day, onPickOutlet, onPickCell, lab
       <p aria-live="polite" className="mt-3 min-h-5 text-sm text-muted-foreground">
         {at && c ? (
           <>
-            <b className="font-semibold text-foreground">{at.row.name}</b>, {days[at.i].label}: stock count {word(c.count)}, GRN {word(c.grn)}, POS deductions {word(c.ded)}
+            <b className="font-semibold text-foreground">{at.row.name}</b>, {days[at.i].label}: stock count {word(c.count)}, POS deductions {word(c.ded)}, {c.grn ? "GRN uploaded" : "no GRN"}
           </>
         ) : at ? (
           "No file for this day."

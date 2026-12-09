@@ -64,7 +64,7 @@ function Card({ row, onClose }: { row: OutletRow; onClose: () => void }) {
   const router = useRouter();
   const day = row.last ? store[row.ok + "|" + row.last] : null;
 
-  // The three checks for each of the seven days that end on the latest loaded day.
+  // The two checks, and the GRN (a delivery record, not a check), for each of the seven days that end on the latest loaded day.
   const week = useMemo(() => {
     if (!row.last) return null;
     const rows = dayRows(store, grnDocs).filter((r) => r.ok === row.ok);
@@ -76,9 +76,9 @@ function Card({ row, onClose }: { row: OutletRow; onClose: () => void }) {
       return { iso, label: String(t.getUTCDate()), row: byIso.get(iso) ?? null };
     });
     const checks = [
-      { key: "count", label: "Stock count", ok: (r: (typeof rows)[number]) => r.counted },
-      { key: "grn", label: "GRN", ok: (r: (typeof rows)[number]) => r.grn },
-      { key: "ded", label: "POS deductions", ok: (r: (typeof rows)[number]) => r.ded },
+      { key: "count", label: "Stock count", info: false, ok: (r: (typeof rows)[number]) => r.counted },
+      { key: "ded", label: "POS deductions", info: false, ok: (r: (typeof rows)[number]) => r.ded },
+      { key: "grn", label: "GRN delivered", info: true, ok: (r: (typeof rows)[number]) => r.grn },
     ];
     return { days, checks, complete: days.filter((d) => d.row?.complete).length };
   }, [store, grnDocs, row.ok, row.last]);
@@ -160,7 +160,7 @@ function Card({ row, onClose }: { row: OutletRow; onClose: () => void }) {
           {week ? (
             <>
               <p className="mb-3 text-xs text-muted-foreground">
-                {week.complete} of {SEVEN} days have the stock count, the GRN and the POS deductions.
+                {week.complete} of {SEVEN} days have the stock count and the POS deductions.
               </p>
               <div role="table" aria-label="Checks for the last seven days" className="rounded-lg border p-3 text-sm">
                 <div role="row" className="grid grid-cols-[7.5rem_repeat(7,1fr)] items-center gap-1 pb-1.5 text-xs text-muted-foreground">
@@ -175,13 +175,16 @@ function Card({ row, onClose }: { row: OutletRow; onClose: () => void }) {
                     {week.days.map((d) => {
                       const has = !!d.row;
                       const ok = has && c.ok(d.row!);
+                      // A GRN that was not uploaded is not a gap, so it stays grey like a day with no file.
+                      const gap = has && !ok && !c.info;
+                      const word = !has ? "no file" : ok ? "done" : c.info ? "no delivery" : "missing";
                       return (
                         <span key={d.iso} role="cell" className="flex justify-center">
                           <i
-                            title={`${c.label}, ${d.label}: ${!has ? "no file" : ok ? "done" : "missing"}`}
-                            className={cn("flex size-5 items-center justify-center rounded-full text-[11px] leading-none font-bold", ok ? "bg-success/30" : has ? "bg-warning/60" : "bg-muted")}
+                            title={`${c.label}, ${d.label}: ${word}`}
+                            className={cn("flex size-5 items-center justify-center rounded-full text-[11px] leading-none font-bold", ok ? "bg-success/30" : gap ? "bg-warning/60" : "bg-muted")}
                           >
-                            <span className="sr-only">{!has ? "No file" : ok ? "Done" : "Missing"}</span>
+                            <span className="sr-only">{word.charAt(0).toUpperCase() + word.slice(1)}</span>
                             <span aria-hidden>{ok ? "✓" : has ? "!" : ""}</span>
                           </i>
                         </span>
@@ -193,7 +196,7 @@ function Card({ row, onClose }: { row: OutletRow; onClose: () => void }) {
               <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                 <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-full bg-success/30" /> Done</span>
                 <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-full bg-warning/60" /> Missing</span>
-                <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-full bg-muted" /> No file that day</span>
+                <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-full bg-muted" /> No file, or no GRN (no delivery)</span>
               </p>
             </>
           ) : (

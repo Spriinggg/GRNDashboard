@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isMissingTable, summaryDayRows, summaryToDayRow } from "../src/lib/day-summary.ts";
+import { grnDayKey, isMissingTable, summaryDayRows, summaryToDayRow } from "../src/lib/day-summary.ts";
 import type { SummaryRow } from "../src/lib/day-summary.ts";
 
 const row = (o: Partial<SummaryRow> = {}): SummaryRow => ({
@@ -18,7 +18,7 @@ const row = (o: Partial<SummaryRow> = {}): SummaryRow => ({
   ...o,
 });
 
-test("a day with all three checks is complete", () => {
+test("a day with the stock count and the POS deductions is complete", () => {
   const r = summaryToDayRow(row(), []);
   assert.equal(r.complete, true);
   assert.equal(r.missing, 0);
@@ -28,13 +28,30 @@ test("a day with all three checks is complete", () => {
   assert.equal(r.nCounts, 2);
 });
 
-test("each missing check counts once", () => {
-  const r = summaryToDayRow(row({ counted: false, n_counts: 0, has_grn: false, variance: 0 }), []);
+test("each missing check counts once, out of two", () => {
+  const r = summaryToDayRow(row({ counted: false, n_counts: 0, has_ded: false, variance: 0 }), []);
   assert.equal(r.missing, 2);
   assert.equal(r.complete, false);
   assert.equal(r.counted, false);
-  assert.equal(r.grn, false);
-  assert.equal(r.ded, true);
+  assert.equal(r.ded, false);
+  assert.equal(summaryToDayRow(row({ counted: false, n_counts: 0 }), []).missing, 1);
+});
+
+test("a GRN is shown but is never a missing check", () => {
+  // No GRN that day: a day with no delivery, still complete. The movement showing a GRN (has_grn) does not matter either.
+  const none = summaryToDayRow(row({ has_grn: true }), [], new Map());
+  assert.equal(none.grn, false);
+  assert.equal(none.grns, 0);
+  assert.equal(none.complete, true);
+  assert.equal(none.missing, 0);
+  // Two GRNs uploaded that day, even though the day has no stock movement.
+  const days = new Map([[grnDayKey("AMPANG", "2026-11-25"), 2]]);
+  const done = summaryToDayRow(row({ has_grn: false }), [], days);
+  assert.equal(done.grn, true);
+  assert.equal(done.grns, 2);
+  assert.equal(done.complete, true);
+  // Without the table of GRN days nothing is known, so the day shows no GRN and is not marked down for it.
+  assert.equal(summaryToDayRow(row(), []).grn, false);
 });
 
 test("a sample day counts its GRN only when sample GRN documents are loaded", () => {

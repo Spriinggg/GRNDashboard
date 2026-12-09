@@ -37,7 +37,7 @@ const SOURCES: { kind: Kind; title: string; hint: string; accept: string; requir
   { kind: "sales", title: "POS sales", hint: "Product Sales Listing, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/zeoniq.png", name: "Zeoniq" }, loaded: (d) => !!d.sales },
   { kind: "stockcount", title: "Stock count", hint: "Stock Count Raw Materials, AM and PM, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.nCounts },
   { kind: "movement", title: "Stock movement", hint: "Movement Details Raw Materials, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.mv },
-  { kind: "grn", title: "GRN, goods received", hint: "Goods Received Note, .pdf", accept: ".pdf", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.grns?.length },
+  { kind: "grn", title: "GRN, goods received", hint: "Goods Received Note, .pdf", accept: ".pdf", required: false, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.grns?.length },
   { kind: "channels", title: "Sales by channel", hint: "App, Grab, Shopee or FoodPanda export, .xlsx or .csv", accept: ".csv,.xlsx,.xls", required: false, logo: { type: "channels" }, loaded: (d) => !!(d.channels || d.platforms) },
   { kind: "checklist", title: "Checklists", hint: "Checklist Reports, .xlsx", accept: ".xlsx,.xls", required: false, logo: { type: "img", src: "/logos/treeams.png", name: "TreeAMS" }, loaded: () => false },
 ];
@@ -166,7 +166,7 @@ export default function Upload() {
           const d = store[key];
           const chs = channelsOf(d);
           const [sales, channels, count, movement, grn] = [!!d.sales, chs.length > 0, !!d.nCounts, !!d.mv, !!d.grns?.length];
-          return { key, outlet: d.outlet, date: d.date, dateText: fmtD(d.date), iso: toIsoDate(d.date), sample: d.sample, sales, channels, chs, chLabels: chs.map((k) => CHANNEL_BY_KEY[k].label), count, movement, grn, complete: sales && count && movement && grn, items: d.items?.length ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", atText: fmtTs(d.upAt), files: d.files ?? [] };
+          return { key, outlet: d.outlet, date: d.date, dateText: fmtD(d.date), iso: toIsoDate(d.date), sample: d.sample, sales, channels, chs, chLabels: chs.map((k) => CHANNEL_BY_KEY[k].label), count, movement, grn, complete: sales && count && movement, items: d.items?.length ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", atText: fmtTs(d.upAt), files: d.files ?? [] };
         })
         .sort((a, b) => dKey(b.date) - dKey(a.date) || a.outlet.localeCompare(b.outlet)),
     [store],
@@ -194,10 +194,11 @@ export default function Upload() {
     ...distinct(rows, (r) => r.by).map((o) => ({ value: o.value, label: o.value, meta: String(o.count) })),
     ...(noUploader ? [{ value: NO_UPLOADER, label: "Not recorded", meta: String(noUploader) }] : []),
   ];
-  const triOptions = (pick: (r: DayRow) => boolean): SelectOption<Tri>[] => [
+  // A GRN is a delivery record and is optional, so for that column "not loaded" is "None", not "Missing".
+  const triOptions = (pick: (r: DayRow) => boolean, none = "Missing"): SelectOption<Tri>[] => [
     { value: "all", label: "All", meta: String(rows.length) },
     { value: "yes", label: "Loaded", meta: String(rows.filter(pick).length) },
-    { value: "no", label: "Missing", meta: String(rows.filter((r) => !pick(r)).length) },
+    { value: "no", label: none, meta: String(rows.filter((r) => !pick(r)).length) },
   ];
   const TRI_COLUMNS: { key: "sales" | "count" | "movement" | "grn"; label: string; pick: (r: DayRow) => boolean }[] = [
     { key: "sales", label: "POS sales", pick: (r) => r.sales },
@@ -205,7 +206,7 @@ export default function Upload() {
     { key: "movement", label: "Movement", pick: (r) => r.movement },
     { key: "grn", label: "GRN", pick: (r) => r.grn },
   ];
-  const triWord = (t: Tri) => (t === "yes" ? "loaded" : "missing");
+  const triWord = (t: Tri, key: string) => (t === "yes" ? "loaded" : key === "grn" ? "none" : "missing");
   const view = useTableView(filtered, {
     pageSize: 10,
     resetKey: `${q}|${show}|${ch}|${span.from}|${span.to}|${dow}|${JSON.stringify(cols)}`,
@@ -258,7 +259,7 @@ export default function Upload() {
             <SourceCard key={s.kind} source={s} loadedText={loaded(s)} names={fileNames[s.kind]} over={over === s.kind} setOver={(on) => setOver(on ? s.kind : null)} onFiles={(f) => void handleFiles(f)} disabled={!!progress} />
           ))}
         </div>
-        <p className="text-xs text-muted-foreground">The four required files for the same outlet and date make a day complete. Sales by channel and checklists are optional. Upload a week of files to build the history. You can also drop files on a card.</p>
+        <p className="text-xs text-muted-foreground">The three required files for the same outlet and date make a day complete: POS sales, stock count and stock movement. A GRN is a delivery record, so it is optional, and a day without one is a day with no delivery. Sales by channel and checklists are optional too. Upload a week of files to build the history. You can also drop files on a card.</p>
         <div className="flex flex-wrap gap-2">
           {SHOW_SAMPLE ? (
             <Button variant="outline" onClick={loadSample}>
@@ -286,7 +287,7 @@ export default function Upload() {
             <>
           <FilterSelect boxed label="Uploaded by" value={cols.by || ANY} onChange={(v) => setCol("by", v === ANY ? "" : v)} options={byOptions} />
           {TRI_COLUMNS.map((c) => (
-            <FilterSelect key={c.key} boxed label={c.label} value={cols[c.key]} onChange={(v) => setCol(c.key, v)} options={triOptions(c.pick)} />
+            <FilterSelect key={c.key} boxed label={c.label} value={cols[c.key]} onChange={(v) => setCol(c.key, v)} options={triOptions(c.pick, c.key === "grn" ? "None" : "Missing")} />
           ))}
           <FilterSelect boxed label="Channel" value={ch} onChange={setCh} options={channelOptions} />
             </>
@@ -299,7 +300,7 @@ export default function Upload() {
             ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
             ...(cols.outlet ? [{ key: "outlet", label: `Outlet: ${cols.outlet}`, onClear: () => setCol("outlet", "") }] : []),
             ...(cols.by ? [{ key: "by", label: `Uploaded by: ${cols.by === NO_UPLOADER ? "not recorded" : cols.by}`, onClear: () => setCol("by", "") }] : []),
-            ...TRI_COLUMNS.filter((c) => cols[c.key] !== "all").map((c) => ({ key: c.key, label: `${c.label}: ${triWord(cols[c.key])}`, onClear: () => setCol(c.key, "all") })),
+            ...TRI_COLUMNS.filter((c) => cols[c.key] !== "all").map((c) => ({ key: c.key, label: `${c.label}: ${triWord(cols[c.key], c.key)}`, onClear: () => setCol(c.key, "all") })),
             ...(q ? [{ key: "q", label: `Search: “${q}”`, onClear: () => setQ("") }] : []),
           ]}
           onClearAll={clearFilters}
@@ -376,7 +377,7 @@ export default function Upload() {
                     </TableCell>
                     <TableCell><CheckStatus ok={r.count} yes="Loaded" no="Missing" /></TableCell>
                     <TableCell><CheckStatus ok={r.movement} yes="Loaded" no="Missing" /></TableCell>
-                    <TableCell><CheckStatus ok={r.grn} yes="Loaded" no="Missing" /></TableCell>
+                    <TableCell>{r.grn ? <CheckStatus ok yes="Loaded" no="" /> : <span className="text-sm text-muted-foreground">None</span>}</TableCell>
                     <TableCell className="text-right tabular-nums">{r.items}</TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {r.by ? <span className="block text-sm text-foreground">{r.by}</span> : null}

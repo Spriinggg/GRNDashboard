@@ -91,7 +91,7 @@ function Performance() {
     {
       title: "GRN matched",
       figure: grnPct !== null ? `${Math.round(grnPct)}%` : "n/a",
-      line: grnPct !== null ? `${p.grnMissing} of ${p.grnTotal} items not in stock movement` : "No GRN in these dates",
+      line: grnPct !== null ? `${p.grnMissing} of ${p.grnTotal} items not in stock movement` : "No GRN matched against a stock movement in these dates",
       tone: (grnPct === null ? "none" : grnPct < 80 ? "bad" : grnPct < 95 ? "warn" : "good") as Tone,
     },
     {
