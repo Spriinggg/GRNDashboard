@@ -27,7 +27,7 @@ export type RCell = {
   last: { sys: number; phys: number; varq: number } | null; // the latest count
   pattern: Pattern;
 };
-export type RTrust = { name: string; area: string; days: number; noCount: number; noGrn: number; noDed: number; complete: number };
+export type RTrust = { name: string; area: string; days: number; noCount: number; noDed: number; complete: number };
 export type RealGrid = {
   days: RDay[];
   outlets: ROutlet[];
@@ -105,13 +105,12 @@ export function buildRealGrid(rows: DayRow[], store: Store, span: DateSpan, dow:
     return { o: c.o, i: itemAt.get(c.code)!, vals: c.vals, net, short, days: n, daysShort: ds, last: { sys: c.sys, phys: c.phys, varq: c.varq }, pattern };
   });
 
-  // Are the numbers fit to trust? One row for each outlet, counting its loaded days that lack the count, the GRN or the POS deduction.
-  const trust: RTrust[] = outlets.map((o) => ({ name: o.name, area: o.area, days: 0, noCount: 0, noGrn: 0, noDed: 0, complete: 0 }));
+  // Are the numbers fit to trust? One row for each outlet, counting its loaded days that lack the count or the POS deduction. A GRN is a delivery record, so a day without one is not a gap.
+  const trust: RTrust[] = outlets.map((o) => ({ name: o.name, area: o.area, days: 0, noCount: 0, noDed: 0, complete: 0 }));
   for (const r of scoped) {
     const t = trust[outletAt.get(r.ok)!];
     t.days++;
     if (!r.counted) t.noCount++;
-    if (!r.grn) t.noGrn++;
     if (!r.ded) t.noDed++;
     if (r.complete) t.complete++;
   }

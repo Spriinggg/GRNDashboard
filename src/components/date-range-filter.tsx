@@ -40,6 +40,9 @@ export function DateRangeFilter({
   onDowChange,
   presets,
   hourly = false,
+  marked,
+  markedLabel,
+  hideTime = false,
 }: {
   label: string;
   value: DateSpan;
@@ -52,6 +55,12 @@ export function DateRangeFilter({
   presets?: DatePreset[];
   /** True on a page that has figures for each hour, so the time of day changes what it shows. Other pages keep daily figures. */
   hourly?: boolean;
+  /** Days (YYYY-MM-DD) to shade on the calendar, for example the days an outlet has a GRN. A legend under the calendar says what the shading means. */
+  marked?: ReadonlySet<string>;
+  /** What a shaded day stands for, written in the legend ("Date with GRN"). Needed with `marked`. */
+  markedLabel?: string;
+  /** Leaves out the time-of-day box, for a table that has no hourly figures. */
+  hideTime?: boolean;
 }) {
   const { range: hours, setRange: setHours } = useTimeRange();
   const [open, setOpen] = useState(false);
@@ -130,6 +139,7 @@ export function DateRangeFilter({
             ))}
           </div>
         ) : null}
+        {hideTime ? null : (
         <fieldset className="flex flex-col gap-2 rounded-lg border p-3">
           <legend className="flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
             <Clock className="size-3.5" aria-hidden /> Time of day, 24-hour
@@ -171,6 +181,13 @@ export function DateRangeFilter({
             {hourly ? "Applies to the figures for each hour on this page." : "The figures on this page are daily, so the time of day does not change them here. Pages with hourly figures use it."}
           </p>
         </fieldset>
+        )}
+        {marked ? (
+          <p className="-mb-2 flex items-center gap-2 text-xs text-muted-foreground">
+            <i aria-hidden className="inline-block size-4 shrink-0 rounded-[5px] bg-foreground/15" />
+            <span>{markedLabel ?? "Marked date"}</span>
+          </p>
+        ) : null}
         <Calendar
           mode="range"
           selected={draft}
@@ -181,6 +198,8 @@ export function DateRangeFilter({
           startMonth={min}
           endMonth={max}
           disabled={{ before: min, after: max }}
+          modifiers={marked ? { marked: (d) => marked.has(toIso(d)) } : undefined}
+          modifiersClassNames={marked ? { marked: "rounded-(--cell-radius) bg-foreground/15 font-semibold" } : undefined}
           weekStartsOn={1}
           showOutsideDays={false}
           className="w-full p-0 [--cell-size:--spacing(9)] pointer-coarse:[--cell-size:--spacing(10)]"

@@ -8,13 +8,16 @@
 // / — , without the "before 8:30" window scoring the Singapore board shows. Stock counts come from the day's openDoc and
 // closeDoc, goods received from the day's GRNs, and the two checklists from the Treeams report (Completed = done).
 
+import { CalendarDays } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/data-provider";
 import { FilterSearch } from "@/components/sales-ui";
 import { Button } from "@/components/ui/button";
+import { Calendar } from "@/components/ui/calendar";
 import { Card } from "@/components/ui/card";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toIsoDate } from "@/lib/calc";
-import { fromIso, type DateSpan } from "@/lib/date-span";
+import { fromIso, toIso, type DateSpan } from "@/lib/date-span";
 import { HQ } from "@/lib/hq-outlets";
 import { outletLocations } from "@/lib/outlet-locations";
 import { addDaysIso, todayIso } from "@/lib/today";
@@ -77,6 +80,60 @@ function CellView({ c }: { c: Cell }) {
   );
 }
 
+// A calendar that jumps the board to the week of any day picked. The whole chosen week is shaded, since the board always shows
+// Sunday to Saturday. Days after the end of this week cannot be picked, because there is nothing to show yet.
+function WeekPicker({ weekStart, weekEnd, min, max, onPick }: { weekStart: string; weekEnd: string; min: Date; max: Date; onPick: (iso: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [month, setMonth] = useState<Date | undefined>(undefined);
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (next) setMonth(fromIso(weekStart));
+      }}
+    >
+      <PopoverTrigger
+        render={
+          <Button
+            variant="outline"
+            size="sm"
+            aria-label="Pick a week from a calendar"
+            className="gap-2 bg-card font-medium shadow-sm hover:bg-muted data-popup-open:bg-muted dark:bg-card dark:hover:bg-muted"
+          />
+        }
+      >
+        <CalendarDays className="size-4 text-muted-foreground" aria-hidden />
+        Pick week
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-[20rem] max-w-[calc(100vw-2rem)] gap-3 p-4">
+        <Calendar
+          mode="single"
+          selected={fromIso(weekStart)}
+          onSelect={(d) => {
+            if (!d) return;
+            onPick(toIso(d));
+            setOpen(false);
+          }}
+          month={month}
+          onMonthChange={setMonth}
+          captionLayout="dropdown"
+          startMonth={min}
+          endMonth={max}
+          disabled={(d) => d > max}
+          modifiers={{ inWeek: (d) => toIso(d) >= weekStart && toIso(d) <= weekEnd }}
+          modifiersClassNames={{ inWeek: "bg-muted font-semibold" }}
+          weekStartsOn={0}
+          showOutsideDays={false}
+          className="w-full p-0 [--cell-size:--spacing(9)] pointer-coarse:[--cell-size:--spacing(10)]"
+          classNames={{ root: "w-full" }}
+        />
+        <p className="text-xs text-muted-foreground">Pick any day. The board shows that day’s week, Sunday to Saturday.</p>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 // `span` is the page's date filter. When it is set, the board jumps to the week that holds the end of that range (or its
 // start, if only a start is chosen), so the board follows the dates picked above. The ← / → / This week buttons still work;
 // changing the filter again moves the board again. With no filter it opens on the week that holds today, as before.
@@ -100,6 +157,16 @@ export function WeeklyCompliance({ span }: { span?: DateSpan }) {
 
   const thisWeek = sundayOf(today);
   const canNext = weekStart < thisWeek;
+  // The calendar reaches from the earliest saved day (or the week on show, if earlier) to the end of this week.
+  const pickMin = useMemo(() => {
+    let lo = weekStart;
+    for (const k of Object.keys(store)) {
+      const iso = toIsoDate(store[k].date);
+      if (iso && iso < lo) lo = iso;
+    }
+    return fromIso(lo);
+  }, [store, weekStart]);
+  const pickMax = fromIso(addDaysIso(thisWeek, 6));
 
   // The days of this week that are in the store, by outlet key then by iso date.
   const dayByKey = useMemo(() => {
@@ -168,6 +235,7 @@ export function WeeklyCompliance({ span }: { span?: DateSpan }) {
           <div className="flex flex-wrap items-center gap-2">
             <FilterSearch value={q} onChange={setQ} placeholder="Search outlet" />
             <div className="flex items-center gap-1">
+              <WeekPicker weekStart={weekStart} weekEnd={days[6]} min={pickMin} max={pickMax} onPick={(iso) => setWeekStart(sundayOf(iso))} />
               <Button variant="outline" size="sm" aria-label="Previous week" onClick={() => setWeekStart((w) => addDaysIso(w, -7))}>
                 ←
               </Button>

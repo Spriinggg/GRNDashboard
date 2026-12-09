@@ -8,6 +8,7 @@ import type { CheckKey, DayPoint } from "@/components/discipline-charts";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { FilterSearchSelect, FilterSelect } from "@/components/filter-select";
 import { GrnCrossCheck } from "@/components/grn-recon";
+import { Tip } from "@/components/tip";
 import { CheckStatus } from "@/components/item-status";
 import { Kpis } from "@/components/kpi-strip";
 import { OutletMap } from "@/components/outlet-map";
@@ -18,6 +19,7 @@ import { WeeklyCompliance } from "@/components/weekly-compliance";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
+import { useGrnDays } from "@/hooks/use-grn-days";
 import { useTableView } from "@/hooks/use-table-view";
 import { RM, dKey, fmtD, fmtS, norm, signTone } from "@/lib/calc";
 import { dayRows } from "@/lib/checks";
@@ -37,6 +39,32 @@ const T_STATE: { value: TState; label: string }[] = [
   { value: "missing", label: "Missing" },
   { value: "done", label: "Done" },
 ];
+// A GRN is a delivery record, not a check, so its filter asks whether the day had one and not whether it is missing.
+type GState = "all" | "has" | "none";
+const G_STATE: { value: GState; label: string }[] = [
+  { value: "all", label: "Any" },
+  { value: "has", label: "Has a GRN" },
+  { value: "none", label: "No GRN" },
+];
+
+// A GRN is shown like the Weekly compliance board shows it: DONE when one was uploaded that day, a grey dash when none was (no delivery).
+function GrnCell({ has, n }: { has: boolean; n: number }) {
+  return has ? (
+    <Tip text={n ? `${n} ${n === 1 ? "GRN was" : "GRNs were"} uploaded for this day. The Stock Movement match is in the GRN cross-check below.` : "A GRN is loaded for this day."}>
+      <span className="inline-flex flex-col items-center leading-tight">
+        <span className="text-xs font-bold text-success">DONE</span>
+        {n ? <span className="text-xs text-muted-foreground tabular-nums">{n} GRN</span> : null}
+      </span>
+    </Tip>
+  ) : (
+    <Tip text="No GRN was uploaded for this day, so there was no delivery to record. This is not a gap.">
+      <span className="inline-flex flex-col items-center leading-tight">
+        <span className="text-xs font-bold text-muted-foreground/60">—</span>
+        <span className="text-xs text-muted-foreground">no delivery</span>
+      </span>
+    </Tip>
+  );
+}
 
 export default function Discipline() {
   const { store, grnDocs, setOutlet, bounds, ensureRange, daySummary, ensureSummary, rebuildSummary } = useData();
@@ -66,10 +94,11 @@ export default function Discipline() {
   // The filters of the table itself, apart from the ones at the head of the page.
   const [tq, setTq] = useState("");
   const [tcount, setTcount] = useState<TState>("all");
-  const [tgrn, setTgrn] = useState<TState>("all");
+  const [tgrn, setTgrn] = useState<GState>("all");
   const [tded, setTded] = useState<TState>("all");
 
-  const rows = useMemo(() => (summaryReady ? summaryDayRows(daySummary.rows, grnDocs) : dayRows(store, grnDocs)), [summaryReady, daySummary.rows, store, grnDocs]);
+  const grnDays = useGrnDays(); // how many GRNs were uploaded on each outlet day, from the grn_check table and the days loaded
+  const rows = useMemo(() => (summaryReady ? summaryDayRows(daySummary.rows, grnDocs, grnDays) : dayRows(store, grnDocs)), [summaryReady, daySummary.rows, store, grnDocs, grnDays]);
   // The outlet can be chosen on the map, in the grid or here. All three set the same filter.
   const outletOptions = useMemo(() => [{ value: "all", label: "All outlets" }, ...[...new Set(rows.map((r) => r.outlet))].sort((a, b) => a.localeCompare(b)).map((n) => ({ value: n, label: n }))], [rows]);
   const pickedKey = picked === "all" ? "" : norm(picked);
@@ -77,10 +106,11 @@ export default function Discipline() {
 
   // The figures and the map count the outlet and dates chosen, whatever the Checks filter is.
   const scoped = rows.filter((r) => inFilter(r.iso, span, dow) && (!pickedKey || r.ok === pickedKey));
-  const done = (r: DayRow, k: CheckKey) => (k === "count" ? r.counted : k === "grn" ? r.grn : r.ded);
-  // The table has its own filters on top of these: a search and, for each check, only the days where it is missing or done.
+  const done = (r: DayRow, k: CheckKey) => (k === "count" ? r.counted : r.ded);
+  // The table has its own filters on top of these: a search, for each check only the days where it is missing or done, and whether the day had a GRN.
   const tneedle = tq.trim().toLowerCase();
   const tstate = (r: DayRow, k: CheckKey, v: TState) => v === "all" || (v === "done") === done(r, k);
+  const nGrnDays = scoped.filter((r) => r.grn).length;
   const filtered = scoped.filter(
     (r) =>
       (show === "all" || (show === "ok" ? r.complete : !r.complete)) &&
@@ -89,12 +119,12 @@ export default function Discipline() {
       (!q || (r.outlet + " " + fmtD(r.date) + " " + r.date).toLowerCase().includes(q)) &&
       (!tneedle || (r.outlet + " " + fmtD(r.date) + " " + r.date).toLowerCase().includes(tneedle)) &&
       tstate(r, "count", tcount) &&
-      tstate(r, "grn", tgrn) &&
+      (tgrn === "all" || (tgrn === "has") === r.grn) &&
       tstate(r, "ded", tded),
   );
 
   // What the charts draw: the same days as the figures, not narrowed by the chart choice, so the bar or column picked stays in view.
-  const checkRows = (["count", "grn", "ded"] as CheckKey[]).map((key) => ({ key, done: scoped.filter((r) => done(r, key)).length, total: scoped.length }));
+  const checkRows = (["count", "ded"] as CheckKey[]).map((key) => ({ key, done: scoped.filter((r) => done(r, key)).length, total: scoped.length }));
   const dayList = useMemo(() => {
     const m = new Map<string, string>();
     scoped.forEach((r) => m.set(r.iso, r.date));
@@ -102,7 +132,7 @@ export default function Discipline() {
   }, [scoped]);
   const trend: DayPoint[] = dayList.map((d) => {
     const mine = scoped.filter((r) => r.iso === d.iso);
-    return { ...d, count: mine.filter((r) => !r.counted).length, grn: mine.filter((r) => !r.grn).length, ded: mine.filter((r) => !r.ded).length, days: mine.length, complete: mine.filter((r) => r.complete).length };
+    return { ...d, count: mine.filter((r) => !r.counted).length, ded: mine.filter((r) => !r.ded).length, days: mine.length, complete: mine.filter((r) => r.complete).length };
   });
 
   // One outlet on one day is one "outlet day", so the total is roughly outlets × calendar days.
@@ -157,7 +187,7 @@ export default function Discipline() {
 
   return (
     <>
-      <PageHeader title="Count & GRN" subtitle={`Do the outlets count daily and record goods received? · ${rows.length.toLocaleString("en")} outlet days loaded (one row for each outlet on each day)`} />
+      <PageHeader title="Count & GRN" subtitle={`Do the outlets count stock and deduct their sales every day? A GRN shows the days goods were delivered. · ${rows.length.toLocaleString("en")} outlet days loaded (one row for each outlet on each day)`} />
 
       {daySummary.status === "incomplete" ? (
         <Card className="flex-row flex-wrap items-center justify-between gap-3 p-4 shadow-sm">
@@ -207,8 +237,8 @@ export default function Discipline() {
               label="Counting and receiving"
               kpis={[
                 { key: "total", label: `outlets · ${scopedDays} days`, count: scopedOutlets, note: `${scopedDays ? `${dayList[0].label} to ${dayList[dayList.length - 1].label}. ` : ""}${scopedOutlets} outlets over ${scopedDays} days make ${scoped.length.toLocaleString("en")} outlet days: one outlet on one day is one outlet day, so this is not ${scoped.length.toLocaleString("en")} calendar days.` },
-                { key: "missing", label: `of ${scopedOutlets} outlets incomplete per day`, count: scopedDays ? Math.round(missingDays / scopedDays) : 0, note: `${missingDays.toLocaleString("en")} outlet days with a missing check (stock count, GRN or POS deductions), spread over ${scopedDays} days.`, tone: "warning", on: show === "missing", onPick: () => toggleShow("missing") },
-                { key: "ok", label: "of days fully complete", sign: scoped.length - missingDays, count: `${scoped.length ? (((scoped.length - missingDays) / scoped.length) * 100).toFixed(1) : "0.0"}%`, note: `${(scoped.length - missingDays).toLocaleString("en")} of ${scoped.length.toLocaleString("en")} outlet days have the stock count, the GRN and the POS deductions.`, on: show === "ok", onPick: () => toggleShow("ok") },
+                { key: "missing", label: `of ${scopedOutlets} outlets incomplete per day`, count: scopedDays ? Math.round(missingDays / scopedDays) : 0, note: `${missingDays.toLocaleString("en")} outlet days with a missing check (stock count or POS deductions), spread over ${scopedDays} days.`, tone: "warning", on: show === "missing", onPick: () => toggleShow("missing") },
+                { key: "ok", label: "of days fully complete", sign: scoped.length - missingDays, count: `${scoped.length ? (((scoped.length - missingDays) / scoped.length) * 100).toFixed(1) : "0.0"}%`, note: `${(scoped.length - missingDays).toLocaleString("en")} of ${scoped.length.toLocaleString("en")} outlet days have the stock count and the POS deductions.`, on: show === "ok", onPick: () => toggleShow("ok") },
               ]}
             />
           </div>
@@ -245,7 +275,6 @@ export default function Discipline() {
             )}
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-[3px] bg-muted-foreground/75" /> Stock count missing</span>
-              <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-[3px] bg-warning" /> GRN missing</span>
               <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-[3px] bg-muted-foreground/40" /> POS deductions missing</span>
             </p>
           </div>
@@ -259,6 +288,9 @@ export default function Discipline() {
               <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-[3px] bg-success" /> Done every day</span>
               <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-[3px] bg-warning" /> Missing on some days</span>
             </p>
+            <p className="text-xs text-muted-foreground">
+              A GRN was uploaded on <b className="font-semibold tabular-nums text-foreground">{nGrnDays.toLocaleString("en")}</b> of {scoped.length.toLocaleString("en")} outlet days. A GRN is a delivery record, so a day without one is a day with no delivery, not a gap.
+            </p>
           </div>
         </section>
       </Card>
@@ -269,14 +301,14 @@ export default function Discipline() {
         <div className="flex flex-wrap items-center gap-2 px-4 pt-4 pb-3">
           <FilterSearch value={tq} onChange={setTq} placeholder="Search this table" />
           <FilterSelect boxed label="Stock count" value={tcount} onChange={setTcount} options={T_STATE} />
-          <FilterSelect boxed label="GRN" value={tgrn} onChange={setTgrn} options={T_STATE} />
+          <FilterSelect boxed label="GRN" value={tgrn} onChange={setTgrn} options={G_STATE} />
           <FilterSelect boxed label="POS deductions" value={tded} onChange={setTded} options={T_STATE} />
         </div>
         {tNarrowed ? (
           <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
             {tq ? <Chip label={`Search: “${tq.trim()}”`} onClear={() => setTq("")} /> : null}
             {tcount !== "all" ? <Chip label={`Stock count: ${T_STATE.find((o) => o.value === tcount)!.label}`} onClear={() => setTcount("all")} /> : null}
-            {tgrn !== "all" ? <Chip label={`GRN: ${T_STATE.find((o) => o.value === tgrn)!.label}`} onClear={() => setTgrn("all")} /> : null}
+            {tgrn !== "all" ? <Chip label={`GRN: ${G_STATE.find((o) => o.value === tgrn)!.label}`} onClear={() => setTgrn("all")} /> : null}
             {tded !== "all" ? <Chip label={`POS deductions: ${T_STATE.find((o) => o.value === tded)!.label}`} onClear={() => setTded("all")} /> : null}
             <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearTable}>
               Clear all
@@ -326,14 +358,14 @@ export default function Discipline() {
                 >
                   <TableCell className="pl-3">
                     <span className="font-bold">{r.outlet}</span>
-                    {r.sample ? <span className="block text-xs text-muted-foreground">Sample data</span> : <span className="block text-xs text-muted-foreground">{r.missing ? `${r.missing} of 3 checks missing` : "All 3 checks done"}</span>}
+                    {r.sample ? <span className="block text-xs text-muted-foreground">Sample data</span> : <span className="block text-xs text-muted-foreground">{r.missing ? `${r.missing} of 2 checks missing` : "Both checks done"}</span>}
                   </TableCell>
                   <TableCell className="text-center tabular-nums">{fmtD(r.date)}</TableCell>
                   <TableCell className="text-center">
                     <CheckStatus ok={r.counted} yes={`${r.nCounts} count${r.nCounts > 1 ? "s" : ""}`} no="Missing" tip={r.counted ? "Opening and closing stock counts were posted for this day." : "No stock count file for this day, so the variance cannot be worked out."} />
                   </TableCell>
                   <TableCell className="text-center">
-                    <CheckStatus ok={r.grn} yes="Posted" no="Missing" tip={r.grn ? "Goods received were recorded in the stock movement." : "No goods received note found. Deliveries may not have been booked in."} />
+                    <GrnCell has={r.grn} n={r.grns} />
                   </TableCell>
                   <TableCell className="text-center">
                     <CheckStatus ok={r.ded} yes="Present" no="Missing" tip={r.ded ? "Sales deducted stock through the POS." : "No POS deductions found. Upload the sales or movement file."} />
@@ -356,9 +388,9 @@ export default function Discipline() {
             </div>
           ) : null}
         </div>
-        <TablePagination view={view} noun="outlet days" note="Each row is one outlet on one day. A missing count or GRN is where variance starts. Select a day with a count to open that outlet." />
+        <TablePagination view={view} noun="outlet days" note="Each row is one outlet on one day. A missing count is where variance starts. A GRN is a delivery record, so a day without one is a day with no delivery. Select a day with a count to open that outlet." />
       </Card>
-      <GrnCrossCheck />
+      <GrnCrossCheck span={span} />
     </>
   );
 }

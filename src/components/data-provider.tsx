@@ -14,6 +14,7 @@ import { HQ, HQ_KEYS } from "@/lib/hq-outlets";
 import { withRetry } from "@/lib/retry";
 import { daySummaryRow } from "@/lib/checks";
 import { SUMMARY_COLUMNS, isMissingTable } from "@/lib/day-summary";
+import { clearGrnChecks, deleteGrnChecks, saveGrnChecks } from "@/lib/grn-check-db";
 import type { SummaryRow } from "@/lib/day-summary";
 import { ingestAppOrders, ingestChecklist, ingestGrn, parseGrnPdf } from "@/lib/parse-extra";
 import { detectPlatform, parsePlatformSheets, readSheets } from "@/lib/platform-import";
@@ -541,6 +542,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             }
           }
         }
+        // The GRN cross-check rows of the same days are kept in step too. This never fails the save (see grn-check-db.ts).
+        await saveGrnChecks(ks.slice(i, i + 20).map((k): [string, Day] => [k, s[k]]));
         onSaved?.(Math.min(i + 20, ks.length), ks.length);
       }
       ks.forEach((k) => {
@@ -789,6 +792,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           if (se && !isMissingTable(se)) console.error("day_summary delete", se);
           else summaryMap.current.delete(key);
         }
+        await deleteGrnChecks(key);
       }
       indexRef.current.delete(key);
       refreshIndex();
@@ -865,6 +869,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     if (supabase) {
       const { error } = await supabase.from("datasets").delete().neq("id", "__none__");
       if (!error && summaryTable.current !== "no") await supabase.from("day_summary").delete().neq("id", "__none__");
+      if (!error) await clearGrnChecks();
       summaryMap.current = new Map();
       publishSummary();
       setCloud(error ? "error" : "synced");

@@ -240,7 +240,7 @@ export default function FoodVariance() {
     });
   }, [focus, grid]);
 
-  // Are the numbers fit to trust? Days without a stock count give no variance at all, and days without a GRN or a POS deduction give a less reliable one.
+  // Are the numbers fit to trust? Days without a stock count give no variance at all, and days without a POS deduction give a less reliable one.
   const trust = useMemo(() => {
     const list = grid.trust.filter((t, o) => (region === "all" || grid.outlets[o].region === region) && (!needle || `${t.name} ${t.area}`.toLowerCase().includes(needle) || grid.items.some((it) => it.name.toLowerCase().includes(needle))));
     const days = list.reduce((s, t) => s + t.days, 0);
@@ -417,7 +417,7 @@ export default function FoodVariance() {
             <div>
               <h2 className="text-base font-semibold">Can the numbers be trusted?</h2>
               <p className="text-xs text-muted-foreground">
-                <b className="font-semibold text-foreground tabular-nums">{trust.pct}%</b> of outlet days have the stock count, the GRN and the POS deduction. A day with no count gives no variance. A day with no GRN or deduction gives a less reliable one.
+                <b className="font-semibold text-foreground tabular-nums">{trust.pct}%</b> of outlet days have the stock count and the POS deduction. A day with no count gives no variance. A day with no deduction gives a less reliable one.
               </p>
             </div>
             {trust.rows.length ? (
@@ -427,7 +427,7 @@ export default function FoodVariance() {
                     <span className="min-w-0">
                       <span className="block font-medium">{t.name}</span>
                       <span className="block text-xs text-muted-foreground">
-                        {[t.noCount ? `no count ${t.noCount}` : "", t.noGrn ? `no GRN ${t.noGrn}` : "", t.noDed ? `no POS deduction ${t.noDed}` : ""].filter(Boolean).join(" · ")}
+                        {[t.noCount ? `no count ${t.noCount}` : "", t.noDed ? `no POS deduction ${t.noDed}` : ""].filter(Boolean).join(" · ")}
                       </span>
                     </span>
                     <span className="shrink-0 text-right tabular-nums">
@@ -438,7 +438,7 @@ export default function FoodVariance() {
                 ))}
               </ul>
             ) : (
-              <p className="py-6 text-sm text-muted-foreground">Every outlet day has all three checks.</p>
+              <p className="py-6 text-sm text-muted-foreground">Every outlet day has both checks.</p>
             )}
             <p className="text-xs text-muted-foreground">{trust.gaps} of {trust.n} outlets have at least one gap. Showing the 6 with the most.</p>
           </div>

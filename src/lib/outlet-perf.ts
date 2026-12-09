@@ -65,7 +65,8 @@ export function outletPerf(store: Store, oks: string | string[], span: DateSpan 
       if (statusOf(i)[0] === "crit") critItems++;
     }
     const m = money(d);
-    const g = (grnCheck(d) ?? []).reduce((a, c) => ({ t: a.t + c.total, m: a.m + c.miss }), { t: 0, m: 0 });
+    // Only a day with a Stock Movement has anything to match a GRN against. A day without one is not missing anything, so it adds no GRN items here.
+    const g = d.mv ? (grnCheck(d) ?? []).reduce((a, c) => ({ t: a.t + c.total, m: a.m + c.miss }), { t: 0, m: 0 }) : { t: 0, m: 0 };
     const c = dayChecks(d);
     const hasSales = !!d.sales;
     const hasMove = !!d.mv && Object.keys(d.mv).length > 0;
@@ -106,7 +107,7 @@ export function outletPerf(store: Store, oks: string | string[], span: DateSpan 
     a.grnMissing += g.m;
     a.used = add(a.used, hasMove ? used : null);
     a.counted ||= counted;
-    a.hasGrn ||= c.hasGrn || g.t > 0;
+    a.hasGrn ||= c.hasGrn || !!d.grns?.length;
     a.hasMove ||= c.hasDed || hasSales;
     a.hasSales ||= hasSales;
     acc.set(iso, a);

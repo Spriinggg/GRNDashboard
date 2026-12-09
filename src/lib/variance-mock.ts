@@ -79,12 +79,11 @@ function count(oi: number, ii: number, m: number, d: number, daySales: number) {
   return { sys, phys: +(sys + varq).toFixed(dp(it.uom)), varq, rm: varq * it.cost };
 }
 
-// ---- Data trust: was the day's stock count, GRN and POS deduction there? ------------------------------------------------
+// ---- Data trust: was the day's stock count and POS deduction there? (A GRN is a delivery record, not a check.) ------------
 const noCount = (oi: number, m: number, d: number) => rnd(`nc${OUTLETS[oi].name}${m}-${d}`) < 0.035;
-const noGrn = (oi: number, m: number, d: number) => rnd(`ng${OUTLETS[oi].name}${m}-${d}`) < 0.06;
 const noDed = (oi: number, m: number, d: number) => rnd(`nd${OUTLETS[oi].name}${m}-${d}`) < 0.05;
 
-export type Trust = { name: string; area: string; days: number; noCount: number; noGrn: number; noDed: number; complete: number };
+export type Trust = { name: string; area: string; days: number; noCount: number; noDed: number; complete: number };
 
 // ---- The grid: every outlet and item over a period --------------------------------------------------------------------------
 export type Cell = {
@@ -109,16 +108,15 @@ export function buildGrid(ranges: Range[]): Grid {
   const cells: Cell[] = [];
   const sales = OUTLETS.map((o) => ranges.reduce((s, [m, a, b]) => s + sumDays(o, m, a, b), 0));
   const trust: Trust[] = OUTLETS.map((o, oi) => {
-    let nc = 0, ng = 0, nd = 0, complete = 0;
-    if (!SHOW_SAMPLE) return { name: o.name, area: o.area, days: 0, noCount: 0, noGrn: 0, noDed: 0, complete: 0 };
+    let nc = 0, nd = 0, complete = 0;
+    if (!SHOW_SAMPLE) return { name: o.name, area: o.area, days: 0, noCount: 0, noDed: 0, complete: 0 };
     for (const { m, d } of days) {
-      const a = noCount(oi, m, d), b = noGrn(oi, m, d), c = noDed(oi, m, d);
+      const a = noCount(oi, m, d), c = noDed(oi, m, d);
       if (a) nc++;
-      if (b) ng++;
       if (c) nd++;
-      if (!a && !b && !c) complete++;
+      if (!a && !c) complete++;
     }
-    return { name: o.name, area: o.area, days: days.length, noCount: nc, noGrn: ng, noDed: nd, complete };
+    return { name: o.name, area: o.area, days: days.length, noCount: nc, noDed: nd, complete };
   });
   for (let oi = 0; oi < OUTLETS.length; oi++) {
     const o = OUTLETS[oi];

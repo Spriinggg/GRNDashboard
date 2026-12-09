@@ -290,17 +290,17 @@ function Dashboard() {
               href="/discipline"
               value={days.length ? `${complete} of ${days.length}` : "–"}
               label="outlet days with every check"
-              note="Stock count, GRN and POS deductions, from the files uploaded"
+              note="Stock count and POS deductions, with the days a GRN was uploaded, from the files uploaded"
               empty={days.length ? undefined : "No uploaded outlet days fall in these dates for these outlets."}
               visual={
                 <HBars
-                  label={`Checks over ${days.length} loaded outlet days: stock count ${nCount}, GRN ${nGrn}, POS deductions ${nDed}.`}
+                  label={`Checks over ${days.length} loaded outlet days: stock count ${nCount}, POS deductions ${nDed}, and a GRN uploaded on ${nGrn} (a delivery record, not a check).`}
                   domain={100}
                   hint="Click to open Count & GRN"
                   onOpen={go("/discipline")}
                   rows={[
                     { key: "c", label: "Stock count", value: (nCount / (days.length || 1)) * 100, text: `${nCount} of ${days.length}`, color: nCount === days.length ? "var(--success)" : "var(--warning)" },
-                    { key: "g", label: "GRN", value: (nGrn / (days.length || 1)) * 100, text: `${nGrn} of ${days.length}`, color: nGrn === days.length ? "var(--success)" : "var(--warning)" },
+                    { key: "g", label: "GRN uploaded", value: (nGrn / (days.length || 1)) * 100, text: `${nGrn} of ${days.length}`, color: "var(--muted-foreground)" },
                     { key: "d", label: "POS deductions", value: (nDed / (days.length || 1)) * 100, text: `${nDed} of ${days.length}`, color: nDed === days.length ? "var(--success)" : "var(--warning)" },
                   ]}
                 />
