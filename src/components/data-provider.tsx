@@ -621,8 +621,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           }
           try {
             if (/\.pdf$/i.test(f.name)) {
-              const key = ingestGrn(draft, await parseGrnPdf(await f.arrayBuffer()));
-              if (!key) {
+              const parsed = await parseGrnPdf(await f.arrayBuffer());
+              const keys = parsed.grns.map((g) => ingestGrn(draft, g)).filter((k): k is string => k !== null);
+              for (const w of parsed.warnings) notes.push({ name: f.name, detail: w });
+              if (keys.length && keys.length < parsed.grns.length) notes.push({ name: f.name, detail: `${parsed.grns.length - keys.length} of the ${parsed.grns.length} GRNs in this PDF could not be read or do not belong to an HQ outlet, so they were not kept.` });
+              if (!keys.length) {
                 const left = takeSkipped();
                 failed.push({ name: f.name, detail: left.length ? `The storage in this PDF is not one of the 46 HQ outlets, so it was not kept: ${left.map((x) => `${x.name} (${x.reason})`).join("; ")}.` : "This PDF is not a readable GRN. No GRN number, date, storage or items were found in it." });
                 continue;
@@ -630,7 +633,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
               grn.push(f.name);
               names.grn.push(f.name);
               read.kind = "GRN";
-              mine.push(key);
+              mine.push(...new Set(keys));
             } else {
               const bytes = new Uint8Array(await f.arrayBuffer());
               // Grab, Shopee, App and FoodPanda exports have their own reader: it needs every sheet, exact dates and, for a CSV, the text as written.

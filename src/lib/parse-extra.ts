@@ -116,54 +116,97 @@ export function ingestChecklist(cl: Checklist, R: Row[]): boolean {
 /* ---------- GRN pdf ---------- */
 type PdfItem = { str: string; transform: number[] };
 
-export async function parseGrnPdf(buf: ArrayBuffer): Promise<Grn> {
+/** One page of a GRN PDF: all of its text, and the same strings grouped by column (x position). */
+export type GrnPage = { strs: string[]; groups: string[][] };
+
+const GRN_MONTHS: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
+const grnDateOf = (blob: string) => {
+  const dm = blob.match(/(\d{2})-([A-Za-z]{3})-(\d{4})/);
+  return dm ? dm[1] + '/' + (GRN_MONTHS[dm[2].toLowerCase()] || '00') + '/' + dm[3] : '';
+};
+const grnStorageOf = (blob: string) => ((blob.match(/([A-Z][A-Za-z0-9 ]*\[RM\])/) || [])[1] || '').trim();
+
+// The item rows of one page: a column that holds an item code and a quantity with its unit.
+function grnItemsOf(groups: string[][]): Grn['items'] {
+  const items: Grn['items'] = [];
+  for (const strs of groups) {
+    const code = strs.find((x) => /^USRW\d+$/.test(x));
+    let qm: RegExpMatchArray | null = null;
+    for (const x of strs) {
+      const m = x.match(/^(\d+(?:\.\d+)?)\s+([A-Z]{1,6})$/);
+      if (m) {
+        qm = m;
+        break;
+      }
+    }
+    if (code && qm) {
+      const desc = strs.find((x) => x.length > 8 && !/^USRW/.test(x) && !/^\d/.test(x) && !/^(ACCEPTED|REJECTED|PENDING)$/.test(x)) || '';
+      items.push({ code, desc, qty: parseFloat(qm[1]), uom: qm[2] });
+    }
+  }
+  return items;
+}
+
+// One PDF can hold several GRNs (the delivery plus a small top-up, say). A GRN starts on the page that carries its number and
+// runs over the pages after it that carry none, so each GRN gets its own items. A page that repeats the number already open
+// is a continuation, not a new GRN. `warnings` lists what the reader could not be sure of, so it is never skipped silently.
+export function grnsFromPages(pages: GrnPage[]): { grns: Grn[]; warnings: string[] } {
+  const whole = pages.map((p) => p.strs.join('\n')).join('\n');
+  const docDate = grnDateOf(whole);
+  const docStorage = grnStorageOf(whole);
+  const list: { g: Grn; codes: number }[] = [];
+  const warnings: string[] = [];
+  let cur: { g: Grn; codes: number } | undefined;
+  for (let i = 0; i < pages.length; i++) {
+    const p = pages[i];
+    const blob = p.strs.join('\n');
+    const nos = [...new Set(blob.match(/GRN\/\d+\/\d+/g) ?? [])];
+    const continues = !!cur && cur.g.no !== '' && nos.length === 1 && nos[0] === cur.g.no;
+    if (!cur || (nos.length > 0 && !continues)) {
+      cur = { g: { no: nos[0] ?? '', storage: grnStorageOf(blob) || docStorage, date: grnDateOf(blob) || docDate, items: [] }, codes: 0 };
+      list.push(cur);
+      if (nos.length > 1) warnings.push(`Page ${i + 1} carries ${nos.length} GRN numbers (${nos.join(', ')}). Its items were kept under ${nos[0]}, so check them.`);
+    }
+    cur.g.items.push(...grnItemsOf(p.groups));
+    cur.codes += p.strs.filter((s) => /^USRW\d+$/.test(s.trim())).length;
+  }
+  for (const { g, codes } of list) {
+    if (codes !== g.items.length) warnings.push(`${g.no || 'A part of this PDF'}: ${codes} item codes were found but ${g.items.length} lines were read, so some lines may be missing.`);
+  }
+  return { grns: list.map((x) => x.g), warnings };
+}
+
+export async function parseGrnPdf(buf: ArrayBuffer): Promise<{ grns: Grn[]; warnings: string[] }> {
   const pdfjs = await import('pdfjs-dist');
   pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
   const pdf = await pdfjs.getDocument({ data: new Uint8Array(buf) }).promise;
-  const allstr: string[] = [];
-  const items: Grn['items'] = [];
+  const pages: GrnPage[] = [];
   for (let pg = 1; pg <= pdf.numPages; pg++) {
     const tc = await (await pdf.getPage(pg)).getTextContent();
+    const strs: string[] = [];
     const groups = new Map<number, string[]>();
     for (const it of tc.items as unknown as PdfItem[]) {
       if (typeof it.str !== 'string') continue;
-      allstr.push(it.str);
+      strs.push(it.str);
       const xk = Math.round(it.transform[4] / 9) * 9;
       const g = groups.get(xk) ?? [];
       g.push(it.str.trim());
       groups.set(xk, g);
     }
-    for (const strs of groups.values()) {
-      const code = strs.find((x) => /^USRW\d+$/.test(x));
-      let qm: RegExpMatchArray | null = null;
-      for (const x of strs) {
-        const m = x.match(/^(\d+(?:\.\d+)?)\s+([A-Z]{1,6})$/);
-        if (m) {
-          qm = m;
-          break;
-        }
-      }
-      if (code && qm) {
-        const desc = strs.find((x) => x.length > 8 && !/^USRW/.test(x) && !/^\d/.test(x) && !/^(ACCEPTED|REJECTED|PENDING)$/.test(x)) || '';
-        items.push({ code, desc, qty: parseFloat(qm[1]), uom: qm[2] });
-      }
-    }
+    pages.push({ strs, groups: [...groups.values()] });
   }
-  const blob = allstr.join('\n');
-  const no = (blob.match(/GRN\/\d+\/\d+/) || [])[0] || '';
-  const dm = blob.match(/(\d{2})-([A-Za-z]{3})-(\d{4})/);
-  const MO: Record<string, string> = { jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06', jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12' };
-  const date = dm ? dm[1] + '/' + (MO[dm[2].toLowerCase()] || '00') + '/' + dm[3] : '';
-  const storage = ((blob.match(/([A-Z][A-Za-z0-9 ]*\[RM\])/) || [])[1] || '').trim();
-  return { no, storage, date, items };
+  return grnsFromPages(pages);
 }
 
 // Attaches a parsed GRN to its outlet-day (storage name + date). Returns the key touched, or null if unreadable.
+// A GRN with the same number already on the day is replaced, so uploading a PDF again corrects the day instead of leaving the old lines.
 export function ingestGrn(store: Store, g: Grn): string | null {
   if (!g.no || !g.items.length || !g.date || !g.storage) return null;
   const key = norm(g.storage) + '|' + g.date;
   const d = ensure(store, key, g.storage, g.date);
   d.grns = d.grns || [];
-  if (!d.grns.some((x) => x.no === g.no)) d.grns.push(g);
+  const at = d.grns.findIndex((x) => x.no === g.no);
+  if (at >= 0) d.grns[at] = g;
+  else d.grns.push(g);
   return store[key] ? key : null; // null also when the storage is not an HQ outlet
 }
