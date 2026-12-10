@@ -1,14 +1,15 @@
 "use client";
 
-// A week of compliance for every HQ outlet, laid out like the Singapore "outlet compliance" board: one outlet has five
-// check rows (opening and closing stock count, goods received, opening and closing checklist) and seven day columns,
-// Sunday to Saturday. The week defaults to the one that holds today and steps back a week at a time to look at the past.
+// A week of compliance for every HQ outlet, laid out like the Singapore "outlet compliance" board: seven day columns,
+// Sunday to Saturday, and one row per outlet. Each day shows five small squares, one per check (opening and closing stock
+// count, goods received, opening and closing checklist). Click an outlet to open its five check rows with the detail.
+// The week defaults to the one that holds today and steps back a week at a time to look at the past.
 //
-// The Malaysia files record only WHETHER each check was done, not the time it was done, so a cell is PASS / FAILED / DONE
-// / — , without the "before 8:30" window scoring the Singapore board shows. Stock counts come from the day's openDoc and
+// The Malaysia files record only WHETHER each check was done, not the time it was done, so a check is done / not done /
+// no file, without the "before 8:30" window scoring the Singapore board shows. Stock counts come from the day's openDoc and
 // closeDoc, goods received from the day's GRNs, and the two checklists from the Treeams report (Completed = done).
 
-import { CalendarDays } from "lucide-react";
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Minus, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/data-provider";
 import { FilterSearch } from "@/components/sales-ui";
@@ -16,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import { Card } from "@/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { toIsoDate } from "@/lib/calc";
 import { fromIso, toIso, type DateSpan } from "@/lib/date-span";
 import { HQ } from "@/lib/hq-outlets";
@@ -30,12 +32,12 @@ const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct
 const sundayOf = (iso: string) => addDaysIso(iso, -fromIso(iso).getDay());
 
 type CheckKey = "openCount" | "closeCount" | "grn" | "openCl" | "closeCl";
-const CHECKS: { key: CheckKey; label: string }[] = [
-  { key: "openCount", label: "Opening stock count" },
-  { key: "closeCount", label: "Closing stock count" },
-  { key: "grn", label: "Good receive (GRN)" },
-  { key: "openCl", label: "Opening checklist" },
-  { key: "closeCl", label: "Closing checklist" },
+const CHECKS: { key: CheckKey; label: string; short: string }[] = [
+  { key: "openCount", label: "Opening stock count", short: "Open count" },
+  { key: "closeCount", label: "Closing stock count", short: "Close count" },
+  { key: "grn", label: "Good receive (GRN)", short: "GRN" },
+  { key: "openCl", label: "Opening checklist", short: "Open checklist" },
+  { key: "closeCl", label: "Closing checklist", short: "Close checklist" },
 ];
 
 type Cell = { kind: "pass" | "fail" | "done" | "none"; label: string; sub?: string };
@@ -70,27 +72,53 @@ function cellsFor(day: Day | undefined, cl: ClEntry | undefined, iso: string, to
   return { openCount: count(day?.openDoc), closeCount: count(day?.closeDoc), grn: grn(), openCl: checklist(cl?.open, cl?.openMax), closeCl: checklist(cl?.close, cl?.closeMax) };
 }
 
-function CellView({ c }: { c: Cell }) {
-  const tone = c.kind === "pass" || c.kind === "done" ? "text-success" : c.kind === "fail" ? "text-danger" : "text-muted-foreground/60";
+// The words for one check on one day, for the hover card and for screen readers.
+const cellText = (c: Cell) =>
+  c.kind === "pass" ? "Done" : c.kind === "done" ? `Received${c.sub ? `, ${c.sub}` : ""}` : c.kind === "fail" ? `Not done${c.sub ? `, ${c.sub}` : ""}` : (c.sub ?? "No data");
+
+// Done is a filled green square, not done a filled red one, and no file / no delivery / not yet an empty ring.
+const DOT: Record<Cell["kind"], string> = { pass: "bg-success", done: "bg-success", fail: "bg-danger", none: "border border-muted-foreground/40" };
+
+function Dots({ cells }: { cells: Record<CheckKey, Cell> }) {
+  return (
+    <span className="flex items-center justify-center gap-[3px]" aria-hidden>
+      {CHECKS.map((c) => (
+        <span key={c.key} className={cn("size-3 rounded-[3px]", DOT[cells[c.key].kind])} />
+      ))}
+    </span>
+  );
+}
+
+// The opened view of one check on one day: an icon, and the reason underneath when there is one.
+function DetailCell({ c }: { c: Cell }) {
+  const Icon = c.kind === "fail" ? X : c.kind === "none" ? Minus : Check;
+  const tone = c.kind === "fail" ? "text-danger" : c.kind === "none" ? "text-muted-foreground/60" : "text-success";
   return (
     <div className="flex flex-col items-center leading-tight">
-      <span className={cn("text-xs font-bold", tone)}>{c.label}</span>
-      {c.sub ? <span className="mt-0.5 text-[10px] whitespace-nowrap text-muted-foreground">{c.sub}</span> : null}
+      <Icon className={cn("size-4", tone)} aria-hidden />
+      <span className="sr-only">{cellText(c)}</span>
+      {c.sub ? (
+        <span className="mt-0.5 text-[10px] whitespace-nowrap text-muted-foreground" aria-hidden>
+          {c.sub}
+        </span>
+      ) : null}
     </div>
   );
 }
 
 // A calendar that jumps the board to the week of any day picked. The whole chosen week is shaded, since the board always shows
-// Sunday to Saturday. Days after the end of this week cannot be picked, because there is nothing to show yet.
-function WeekPicker({ weekStart, weekEnd, min, max, onPick }: { weekStart: string; weekEnd: string; min: Date; max: Date; onPick: (iso: string) => void }) {
+// Sunday to Saturday, and the day the page is on (its date filter, or today) is the one marked inside it. Days after the end of
+// this week cannot be picked, because there is nothing to show yet.
+function WeekPicker({ label, weekStart, weekEnd, markIso, min, max, onPick }: { label: string; weekStart: string; weekEnd: string; markIso: string; min: Date; max: Date; onPick: (iso: string) => void }) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState<Date | undefined>(undefined);
+  const marked = markIso >= weekStart && markIso <= weekEnd ? markIso : "";
   return (
     <Popover
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) setMonth(fromIso(weekStart));
+        if (next) setMonth(fromIso(marked || weekStart));
       }}
     >
       <PopoverTrigger
@@ -98,18 +126,18 @@ function WeekPicker({ weekStart, weekEnd, min, max, onPick }: { weekStart: strin
           <Button
             variant="outline"
             size="sm"
-            aria-label="Pick a week from a calendar"
-            className="gap-2 bg-card font-medium shadow-sm hover:bg-muted data-popup-open:bg-muted dark:bg-card dark:hover:bg-muted"
+            aria-label={`Pick a week from a calendar, showing ${label}`}
+            className="gap-2 bg-card font-medium tabular-nums shadow-sm hover:bg-muted data-popup-open:bg-muted dark:bg-card dark:hover:bg-muted"
           />
         }
       >
         <CalendarDays className="size-4 text-muted-foreground" aria-hidden />
-        Pick week
+        {label}
       </PopoverTrigger>
       <PopoverContent align="end" className="w-[20rem] max-w-[calc(100vw-2rem)] gap-3 p-4">
         <Calendar
           mode="single"
-          selected={fromIso(weekStart)}
+          selected={marked ? fromIso(marked) : undefined}
           onSelect={(d) => {
             if (!d) return;
             onPick(toIso(d));
@@ -135,14 +163,18 @@ function WeekPicker({ weekStart, weekEnd, min, max, onPick }: { weekStart: strin
 }
 
 // `span` is the page's date filter. When it is set, the board jumps to the week that holds the end of that range (or its
-// start, if only a start is chosen), so the board follows the dates picked above. The ← / → / This week buttons still work;
-// changing the filter again moves the board again. With no filter it opens on the week that holds today, as before.
+// start, if only a start is chosen), so the board follows the dates picked above, and the calendar marks that day. The
+// ← / → / This week buttons still work; changing the filter again moves the board again. With no filter it opens on the
+// week that holds today, as before.
 export function WeeklyCompliance({ span }: { span?: DateSpan }) {
   const { store, checklist, ensureRange } = useData();
   const today = todayIso();
   const focusIso = span?.to || span?.from || "";
   const [weekStart, setWeekStart] = useState(() => sundayOf(focusIso || today));
   const [q, setQ] = useState("");
+  const [onlyIssues, setOnlyIssues] = useState(false);
+  // Outlets the user has flipped open or shut. A board with a single outlet on show opens it by default, so flipping inverts that.
+  const [flipped, setFlipped] = useState<Set<string>>(new Set());
 
   // Follow the page's date filter: move to its week whenever it changes, and back to today's week when it is cleared.
   useEffect(() => {
@@ -212,57 +244,87 @@ export function WeeklyCompliance({ span }: { span?: DateSpan }) {
     return needle ? list.filter((o) => o.name.toLowerCase().includes(needle)) : list;
   }, [q]);
 
+  // One entry per outlet: its seven days of cells, and how many checks were not done this week.
   const grid = useMemo(
-    () => outlets.map((o) => ({ ...o, days: days.map((d) => cellsFor(dayByKey[o.key]?.[d], clByKey[o.key], d, today)) })),
+    () =>
+      outlets.map((o) => {
+        const cells = days.map((d) => cellsFor(dayByKey[o.key]?.[d], clByKey[o.key], d, today));
+        const fails = cells.reduce((n, c) => n + CHECKS.filter((k) => c[k.key].kind === "fail").length, 0);
+        return { ...o, days: cells, fails };
+      }),
     [outlets, days, dayByKey, clByKey, today],
   );
+  const shown = onlyIssues ? grid.filter((o) => o.fails > 0) : grid;
+  const autoOpen = shown.length === 1;
+  const isOpen = (key: string) => autoOpen !== flipped.has(key);
+  const flip = (key: string) =>
+    setFlipped((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const changeQ = (v: string) => {
+    setQ(v);
+    setFlipped(new Set());
+  };
+  const changeIssues = () => {
+    setOnlyIssues((v) => !v);
+    setFlipped(new Set());
+  };
 
   const a = fromIso(days[0]);
   const b = fromIso(days[6]);
-  const weekLabel = `${a.getDate()} ${MON[a.getMonth()]} – ${b.getDate()} ${MON[b.getMonth()]} ${b.getFullYear()}`;
+  const weekLabel = `${a.getDate()} ${a.getMonth() === b.getMonth() ? "" : MON[a.getMonth()] + " "}– ${b.getDate()} ${MON[b.getMonth()]} ${b.getFullYear()}`;
+  const dayLabel = (iso: string) => {
+    const d = fromIso(iso);
+    return `${DOW[d.getDay()]} ${d.getDate()} ${MON[d.getMonth()]}`;
+  };
 
-  const leftOutlet = "sticky left-0 z-10 w-36 min-w-36 bg-card";
-  const leftCheck = "sticky left-36 z-10 w-40 min-w-40 bg-card";
+  const leftOutlet = "sticky left-0 z-10 w-32 min-w-32 bg-card sm:w-44 sm:min-w-44";
 
   return (
-    <Card className="gap-3 p-6 shadow-sm">
+    <Card className="gap-3 p-4 shadow-sm sm:p-6">
       <section aria-label="Weekly compliance">
-        <div className="mb-1 flex flex-wrap items-start justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold">Weekly compliance</h2>
-            <p className="text-xs text-muted-foreground">Did each outlet count, receive goods and submit its checklists, day by day? One week at a time, Sunday to Saturday. Scroll across for the days and down for more outlets.</p>
+            <p className="text-xs text-muted-foreground">Five daily checks for each outlet, Sunday to Saturday. Click an outlet to see the detail.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <FilterSearch value={q} onChange={setQ} placeholder="Search outlet" />
+            <FilterSearch value={q} onChange={changeQ} placeholder="Search outlet" />
+            <Button variant="outline" size="sm" aria-pressed={onlyIssues} onClick={changeIssues} className={cn("bg-card shadow-sm dark:bg-card", onlyIssues && "border-primary bg-primary/10 text-primary dark:bg-primary/10")}>
+              Issues only
+            </Button>
             <div className="flex items-center gap-1">
-              <WeekPicker weekStart={weekStart} weekEnd={days[6]} min={pickMin} max={pickMax} onPick={(iso) => setWeekStart(sundayOf(iso))} />
-              <Button variant="outline" size="sm" aria-label="Previous week" onClick={() => setWeekStart((w) => addDaysIso(w, -7))}>
-                ←
+              <Button variant="outline" size="sm" aria-label="Previous week" className="px-2" onClick={() => setWeekStart((w) => addDaysIso(w, -7))}>
+                <ChevronLeft className="size-4" aria-hidden />
               </Button>
-              <Button variant="outline" size="sm" onClick={() => setWeekStart(thisWeek)} disabled={weekStart === thisWeek}>
-                This week
+              <WeekPicker label={weekLabel} weekStart={weekStart} weekEnd={days[6]} markIso={focusIso || today} min={pickMin} max={pickMax} onPick={(iso) => setWeekStart(sundayOf(iso))} />
+              <Button variant="outline" size="sm" aria-label="Next week" className="px-2" onClick={() => canNext && setWeekStart((w) => addDaysIso(w, 7))} disabled={!canNext}>
+                <ChevronRight className="size-4" aria-hidden />
               </Button>
-              <Button variant="outline" size="sm" aria-label="Next week" onClick={() => canNext && setWeekStart((w) => addDaysIso(w, 7))} disabled={!canNext}>
-                →
-              </Button>
+              {weekStart !== thisWeek ? (
+                <Button variant="ghost" size="sm" onClick={() => setWeekStart(thisWeek)}>
+                  This week
+                </Button>
+              ) : null}
             </div>
           </div>
         </div>
-        <p className="mb-3 text-sm font-medium tabular-nums">{weekLabel}</p>
 
-        <div className="max-h-[70vh] overflow-auto rounded-lg border">
-          <table className="border-separate border-spacing-0 text-sm">
+        <div className="max-h-[75vh] overflow-auto rounded-lg border">
+          <table className="w-full border-separate border-spacing-0 text-sm">
             <thead>
               <tr>
-                <th className={cn(leftOutlet, "top-0 z-30 border-r border-b bg-muted px-3 py-2 text-left font-semibold")}>Outlet</th>
-                <th className={cn(leftCheck, "top-0 z-30 border-r border-b bg-muted px-3 py-2 text-left font-semibold")}>Check</th>
+                <th className={cn(leftOutlet, "top-0 z-30 border-b bg-muted px-3 py-2 text-left text-xs font-semibold")}>Outlet</th>
                 {days.map((d) => {
                   const dt = fromIso(d);
                   const isToday = d === today;
                   return (
-                    <th key={d} className={cn("sticky top-0 z-20 min-w-24 border-r border-b bg-muted px-3 py-2 text-center font-semibold", isToday && "bg-primary/10")}>
-                      <div>{DOW[dt.getDay()]}</div>
-                      <div className="text-xs font-normal text-muted-foreground tabular-nums">
+                    <th key={d} className={cn("sticky top-0 z-20 min-w-[5rem] border-b bg-muted px-2 py-2 text-center font-semibold", isToday && "bg-primary/10")}>
+                      <div className="text-xs">{DOW[dt.getDay()]}</div>
+                      <div className="text-[11px] font-normal text-muted-foreground tabular-nums">
                         {dt.getDate()} {MON[dt.getMonth()]}
                       </div>
                     </th>
@@ -271,49 +333,89 @@ export function WeeklyCompliance({ span }: { span?: DateSpan }) {
               </tr>
             </thead>
             <tbody>
-              {grid.map((o) =>
-                CHECKS.map((chk, i) => {
-                  const last = i === CHECKS.length - 1;
-                  const edge = last ? "border-b-2" : "border-b";
-                  return (
-                    <tr key={o.key + chk.key}>
-                      {i === 0 ? (
-                        <td rowSpan={CHECKS.length} className={cn(leftOutlet, "border-r border-b-2 px-3 py-2 align-top font-semibold")}>
-                          {o.name}
+              {shown.map((o) => {
+                const open = isOpen(o.key);
+                return [
+                  <tr key={o.key} className="group">
+                    <td className={cn(leftOutlet, "border-b p-0")}>
+                      <button
+                        type="button"
+                        onClick={() => flip(o.key)}
+                        aria-expanded={open}
+                        className="flex w-full items-center gap-1.5 px-3 py-2 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+                      >
+                        <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} aria-hidden />
+                        <span className="min-w-0">
+                          <span className="block truncate font-semibold">{o.name}</span>
+                          {o.fails > 0 ? <span className="block text-[11px] leading-tight text-danger tabular-nums">{o.fails} not done</span> : null}
+                        </span>
+                      </button>
+                    </td>
+                    {o.days.map((cells, di) => {
+                      const isToday = days[di] === today;
+                      const aria = `${o.name}, ${dayLabel(days[di])}. ${CHECKS.map((k) => `${k.label}: ${cellText(cells[k.key])}`).join("; ")}`;
+                      return (
+                        <td key={days[di]} className={cn("border-b p-0", isToday && "bg-primary/5")}>
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={<button type="button" onClick={() => flip(o.key)} aria-label={aria} className="block w-full px-1 py-2.5 outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset" />}
+                            >
+                              <Dots cells={cells} />
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="flex-col items-stretch gap-1 py-2">
+                              <div className="font-semibold">
+                                {o.name} · {dayLabel(days[di])}
+                              </div>
+                              {CHECKS.map((k) => (
+                                <div key={k.key} className="flex justify-between gap-4">
+                                  <span className="opacity-70">{k.label}</span>
+                                  <span className="text-right">{cellText(cells[k.key])}</span>
+                                </div>
+                              ))}
+                            </TooltipContent>
+                          </Tooltip>
                         </td>
-                      ) : null}
-                      <td className={cn(leftCheck, edge, "border-r px-3 py-2 text-muted-foreground")}>{chk.label}</td>
-                      {o.days.map((cells, di) => {
-                        const isToday = days[di] === today;
+                      );
+                    })}
+                  </tr>,
+                  ...(open
+                    ? CHECKS.map((chk, i) => {
+                        const edge = i === CHECKS.length - 1 ? "border-b" : "";
                         return (
-                          <td key={days[di]} className={cn(edge, "border-r px-2 py-2 text-center", isToday && "bg-primary/5")}>
-                            <CellView c={cells[chk.key]} />
-                          </td>
+                          <tr key={o.key + chk.key} className="bg-muted/30">
+                            <td className={cn(leftOutlet, "bg-muted/30 py-1.5 pr-2 pl-7 text-xs sm:pr-3 sm:pl-9 text-muted-foreground", edge)}>
+                              {chk.label}
+                            </td>
+                            {o.days.map((cells, di) => (
+                              <td key={days[di]} className={cn("px-1 py-1.5 text-center", edge, days[di] === today && "bg-primary/5")}>
+                                <DetailCell c={cells[chk.key]} />
+                              </td>
+                            ))}
+                          </tr>
                         );
-                      })}
-                    </tr>
-                  );
-                }),
-              )}
+                      })
+                    : []),
+                ];
+              })}
             </tbody>
           </table>
-          {outlets.length === 0 ? <p className="px-4 py-10 text-center text-sm text-muted-foreground">No outlet matches “{q.trim()}”.</p> : null}
+          {shown.length === 0 ? (
+            <p className="px-4 py-10 text-center text-sm text-muted-foreground">{grid.length > 0 && onlyIssues ? "No outlet has a check marked not done this week." : q.trim() ? `No outlet matches “${q.trim()}”.` : "No outlets to show."}</p>
+          ) : null}
         </div>
 
-        <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
           <span className="flex items-center gap-1.5">
-            <b className="text-success">PASS</b> done
+            <span className="size-3 rounded-[3px] bg-success" aria-hidden /> Done
           </span>
           <span className="flex items-center gap-1.5">
-            <b className="text-success">DONE</b> goods received
+            <span className="size-3 rounded-[3px] bg-danger" aria-hidden /> Not done
           </span>
           <span className="flex items-center gap-1.5">
-            <b className="text-danger">FAILED</b> not done
+            <span className="size-3 rounded-[3px] border border-muted-foreground/40" aria-hidden /> No file, no delivery, or not yet
           </span>
-          <span className="flex items-center gap-1.5">
-            <b className="text-muted-foreground/60">—</b> no file, no delivery, or not yet
-          </span>
-        </p>
+          <span className="basis-full sm:ml-auto sm:basis-auto">Squares, left to right: {CHECKS.map((c) => c.short).join(" · ")}</span>
+        </div>
       </section>
     </Card>
   );

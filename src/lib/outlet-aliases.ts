@@ -6,6 +6,7 @@ export const OUTLET_ALIASES: Record<string, string> = {
   "Kuching Viva City": "Vivacity Kuching",
   "Lucernce Square, Penang": "Lucernce Square",
   Austin: "Mount Austin",
+  Rawang: "Anggun City",
 };
 
 const clean = (s: unknown) =>
