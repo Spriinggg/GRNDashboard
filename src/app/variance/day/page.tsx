@@ -1,5 +1,6 @@
 "use client";
 
+import { Legend } from "@/components/chart-kit";
 import { SHOW_SAMPLE } from "@/lib/flags";
 import Link from "next/link";
 import { Suspense, useEffect, useMemo, useState } from "react";
@@ -253,6 +254,7 @@ function DayVariance() {
               <div>
                 <h3 className="mb-1 text-sm font-semibold">Biggest variances</h3>
                 <VarianceBars rows={top} onPick={(code) => setOpenCode(code)} />
+                <Legend items={[{ color: "var(--danger)", label: "Short (RM)" }, { color: "var(--muted-foreground)", label: "Over (RM)" }]} />
               </div>
             ) : null}
           </div>

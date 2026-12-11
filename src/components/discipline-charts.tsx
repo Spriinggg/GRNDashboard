@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
+import { X_H, X_H_ONLY, xTitle, yTitle } from "@/components/chart-kit";
 import { cn } from "@/lib/utils";
 
 // The charts of Count & GRN. They draw the same days as the table below and filter it: click a bar, a column or a square and the
@@ -26,14 +27,14 @@ export type CheckRow = { key: CheckKey; done: number; total: number };
 // to show the days where that check is missing.
 export function CheckBars({ rows, selected, onPick, label }: { rows: CheckRow[]; selected: CheckKey | ""; onPick: (key: CheckKey) => void; label: string }) {
   const reduce = useReducedMotion();
-  const data = rows.map((r) => ({ ...r, name: CHECK_LABEL[r.key], pct: r.total ? (r.done / r.total) * 100 : 0, text: `${r.done} of ${r.total}` }));
+  const data = rows.map((r) => ({ ...r, name: CHECK_LABEL[r.key], pct: r.total ? (r.done / r.total) * 100 : 0, text: `${r.done} of ${r.total} days` }));
   return (
-    <div role="img" aria-label={label} className="cursor-pointer" style={{ height: rows.length * 52 + 8 }}>
+    <div role="img" aria-label={label} className="cursor-pointer" style={{ height: rows.length * 52 + 8 + X_H_ONLY }}>
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} layout="vertical" margin={{ top: 2, right: 70, bottom: 0, left: 0 }} barCategoryGap={14}>
+        <BarChart data={data} layout="vertical" margin={{ top: 2, right: 90, bottom: 0, left: 0 }} barCategoryGap={14}>
           <CartesianGrid horizontal={false} stroke="var(--border)" />
-          <XAxis type="number" hide domain={[0, 100]} />
-          <YAxis type="category" dataKey="name" width={104} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fill: "var(--foreground)" }} />
+          <XAxis type="number" tick={false} tickLine={false} axisLine={false} height={X_H_ONLY} label={xTitle("Days with the check done (% of days)")} domain={[0, 100]} />
+          <YAxis type="category" dataKey="name" width={124} label={yTitle("Check")} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fill: "var(--foreground)" }} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
             content={(p) => {
@@ -44,7 +45,7 @@ export function CheckBars({ rows, selected, onPick, label }: { rows: CheckRow[];
                 <div style={box} className="min-w-44 px-3 py-2.5 shadow-sm">
                   <p className="mb-1 font-semibold">{d.name}</p>
                   {line("Done", d.text)}
-                  {line("Missing", String(d.total - d.done))}
+                  {line("Missing", `${d.total - d.done} ${d.total - d.done === 1 ? "day" : "days"}`)}
                   <p className="mt-1.5 text-primary">{d.key === selected ? "Click to show every day" : d.total - d.done ? "Click to show the days missing this" : "Nothing is missing"}</p>
                 </div>
               );
@@ -70,7 +71,7 @@ export function GapTrend({ data, selected, onPick, label }: { data: DayPoint[]; 
   const reduce = useReducedMotion();
   const fade = (iso: string) => (selected && selected !== iso ? 0.3 : 1);
   return (
-    <div role="img" aria-label={label} className="h-[260px] cursor-pointer">
+    <div role="img" aria-label={label} className="h-[292px] cursor-pointer">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart
           data={data}
@@ -84,8 +85,8 @@ export function GapTrend({ data, selected, onPick, label }: { data: DayPoint[]; 
           }}
         >
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 14 ? Math.ceil(data.length / 10) - 1 : 0} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={28} allowDecimals={false} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 14 ? Math.ceil(data.length / 10) - 1 : 0} height={X_H} label={xTitle("Day")} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={48} label={yTitle("Outlet days missing a check (count)")} allowDecimals={false} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
             content={(p) => {
@@ -95,9 +96,9 @@ export function GapTrend({ data, selected, onPick, label }: { data: DayPoint[]; 
               return (
                 <div style={box} className="min-w-48 px-3 py-2.5 shadow-sm">
                   <p className="mb-1 font-semibold">{d.label} <span className="font-normal text-muted-foreground">{d.sub}</span></p>
-                  {line("Complete", `${d.complete} of ${d.days}`)}
-                  {line("Stock count missing", String(d.count))}
-                  {line("POS deductions missing", String(d.ded))}
+                  {line("Complete", `${d.complete} of ${d.days} outlet days`)}
+                  {line("Stock count missing", `${d.count} outlet ${d.count === 1 ? "day" : "days"}`)}
+                  {line("POS deductions missing", `${d.ded} outlet ${d.ded === 1 ? "day" : "days"}`)}
                   <p className="mt-1.5 text-primary">{d.iso === selected ? "Click to show every day" : "Click to show only this day"}</p>
                 </div>
               );

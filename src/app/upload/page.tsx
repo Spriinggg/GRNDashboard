@@ -2,7 +2,7 @@
 
 import { SHOW_SAMPLE } from "@/lib/flags";
 import { OtherNamesNote } from "@/components/other-names-note";
-import { Upload as UploadIcon } from "lucide-react";
+import { Receipt, Upload as UploadIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { ChannelLogo } from "@/components/channel-parts";
@@ -24,7 +24,8 @@ import { confirmDialog } from "@/lib/notify";
 import { CHANNELS } from "@/lib/channel-mock";
 import type { ChannelKey } from "@/lib/channel-mock";
 import { NO_COLUMN_FILTERS, NO_UPLOADER, distinct, matchesColumns, matchesSearch, type ColumnFilters, type Tri, type UploadRow } from "@/lib/upload-filter";
-import { NO_SPAN, datePresets, dowText, fromIso, inFilter, isOpen, spanText, todaySpan, type DateSpan, type Dow } from "@/lib/date-span";
+import { NO_SPAN, datePresets, dowText, fromIso, inFilter, inSpan, isOpen, spanText, toIso, todaySpan, type DateSpan, type Dow } from "@/lib/date-span";
+import { FULL_DAY, hourIn, isFullDay, timeText, type TimeRange } from "@/lib/time-range";
 import { todayIso } from "@/lib/today";
 import type { DatePreset } from "@/components/date-range-filter";
 import type { Day, Kind } from "@/lib/types";
@@ -40,6 +41,26 @@ const SOURCES: { kind: Kind; title: string; hint: string; accept: string; requir
   { kind: "grn", title: "GRN, goods received", hint: "Goods Received Note, .pdf", accept: ".pdf", required: false, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.grns?.length },
   { kind: "channels", title: "Sales by channel", hint: "App, Grab, Shopee or FoodPanda export, .xlsx or .csv", accept: ".csv,.xlsx,.xls", required: false, logo: { type: "channels" }, loaded: (d) => !!(d.channels || d.platforms) },
   { kind: "checklist", title: "Checklists", hint: "Checklist Reports, .xlsx", accept: ".xlsx,.xls", required: false, logo: { type: "img", src: "/logos/treeams.png", name: "TreeAMS" }, loaded: () => false },
+];
+// The cards are grouped by the system the files come from, so a person finds the right place by its label. The order is the order on the page.
+// Each group is a panel whose heading carries the logo of its system (the channels show all four), so a person tells the sections apart by
+// the logo before reading a word. The logo is the only colour a panel has; Sales by items is the exception and takes the brand red.
+const GROUPS: { id: string; title: string; hint: string; kinds: Kind[]; logo: Logo }[] = [
+  { id: "codemax", title: "Codemax", hint: "Stock and deliveries: stock count, stock movement and goods received notes.", kinds: ["stockcount", "movement", "grn"], logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" } },
+  { id: "pos", title: "POS (Zeoniq)", hint: "What the till sold each day.", kinds: ["sales"], logo: { type: "img", src: "/logos/zeoniq.png", name: "Zeoniq" } },
+  { id: "channels", title: "Other channels", hint: "Sales of the US Pizza App, GrabFood, ShopeeFood and foodpanda.", kinds: ["channels"], logo: { type: "channels" } },
+  { id: "treeams", title: "TreeAMS", hint: "Checklist reports.", kinds: ["checklist"], logo: { type: "img", src: "/logos/treeams.png", name: "TreeAMS" } },
+];
+
+// Sales by items, one parser for every channel. This is the layout only: the cards take no files yet, and each one says so. When a parser is
+// built, its card moves into the group above that owns its system and gets a Kind like the cards in SOURCES.
+type ItemLogo = { type: "img"; src: string; name: string } | { type: "channel"; key: ChannelKey };
+const ITEM_SOURCES: { id: string; title: string; hint: string; logo: ItemLogo }[] = [
+  { id: "pos", title: "POS items", hint: "Sales Details Report (one line for each item on a bill), .xlsx", logo: { type: "img", src: "/logos/zeoniq.png", name: "Zeoniq" } },
+  { id: "app", title: "US Pizza App items", hint: "Item export of the App, format to be confirmed", logo: { type: "channel", key: "app" } },
+  { id: "grab", title: "GrabFood items", hint: "Item export of GrabFood, format to be confirmed", logo: { type: "channel", key: "grab" } },
+  { id: "shopee", title: "ShopeeFood items", hint: "Item export of ShopeeFood, format to be confirmed", logo: { type: "channel", key: "shopee" } },
+  { id: "panda", title: "foodpanda items", hint: "Item export of foodpanda, format to be confirmed", logo: { type: "channel", key: "panda" } },
 ];
 const CHANNEL_LOGOS = CHANNELS.filter((c) => c.key !== "walkin");
 const CHANNEL_BY_KEY = Object.fromEntries(CHANNELS.map((c) => [c.key, c])) as Record<ChannelKey, (typeof CHANNELS)[number]>;
@@ -65,7 +86,13 @@ function channelsOf(d: Day): ChannelKey[] {
   return CH_ORDER.filter((k) => has.has(k));
 }
 
-type DayRow = UploadRow & { key: string; outlet: string; date: string; iso: string; sample: boolean; sales: boolean; channels: boolean; chs: ChannelKey[]; count: boolean; movement: boolean; grn: boolean; complete: boolean; items: number; by: string; at: string; files: string[] };
+// The local day and hour a day was uploaded, for the "Uploaded" filter. A day with no upload time has none (hour -1).
+function upParts(iso?: string): { upDay: string; upHour: number } {
+  const d = iso ? new Date(iso) : null;
+  return d && !isNaN(+d) ? { upDay: toIso(d), upHour: d.getHours() } : { upDay: "", upHour: -1 };
+}
+
+type DayRow = UploadRow & { key: string; outlet: string; date: string; iso: string; sample: boolean; sales: boolean; channels: boolean; chs: ChannelKey[]; count: boolean; movement: boolean; grn: boolean; complete: boolean; items: number; by: string; at: string; files: string[]; upDay: string; upHour: number };
 
 function SourceCard({ source, loadedText, names, over, setOver, onFiles, disabled }: { source: (typeof SOURCES)[number]; loadedText: string; names: string[]; over: boolean; setOver: (on: boolean) => void; onFiles: (files: File[]) => void; disabled: boolean }) {
   const input = useRef<HTMLInputElement>(null);
@@ -137,6 +164,48 @@ function SourceCard({ source, loadedText, names, over, setOver, onFiles, disable
   );
 }
 
+// One group of cards: a panel with a heading strip. The strip carries the system's logo large on the left, the title and a line under it,
+// and a count on the right. `items` is the Sales by items group: brand red instead of grey and a dashed edge, so it reads as a different kind
+// of section (not built yet) from the system groups.
+function GroupPanel({ id, title, hint, mark, chip, items, children }: { id: string; title: string; hint: string; mark: React.ReactNode; chip: string; items?: boolean; children: React.ReactNode }) {
+  return (
+    <div role="group" aria-labelledby={`up-${id}`} className={cn("overflow-hidden rounded-2xl border bg-card/50 shadow-sm", items && "border-dashed border-primary/50 bg-primary/[0.03]")}>
+      <div className={cn("flex flex-wrap items-center gap-x-5 gap-y-2 border-b px-5 py-3", items ? "border-primary/30 bg-primary/10" : "bg-muted/60")}>
+        <div className="flex min-h-11 max-w-full min-w-28 items-center gap-2">{mark}</div>
+        <div className="min-w-0 flex-1 basis-60">
+          <h2 id={`up-${id}`} className="text-lg leading-tight font-semibold">
+            {title}
+          </h2>
+          <p className="text-sm text-muted-foreground">{hint}</p>
+        </div>
+        <span className={cn("shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums", items ? "border-primary/40 text-primary" : "bg-background text-muted-foreground")}>{chip}</span>
+      </div>
+      <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">{children}</div>
+    </div>
+  );
+}
+
+// A card for an item parser that is not built yet: same look as SourceCard, but it takes no files and says so.
+function ItemSourceCard({ source }: { source: (typeof ITEM_SOURCES)[number] }) {
+  const channel = source.logo.type === "channel" ? CHANNEL_BY_KEY[source.logo.key] : null;
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border-2 border-dashed bg-card p-5 shadow-sm">
+      <div className="flex min-h-8 items-start justify-between gap-3">
+        {source.logo.type === "img" ? <SourceLogo src={source.logo.src} name={source.logo.name} /> : channel ? <ChannelLogo channel={channel} size="chip" /> : null}
+        <span className="shrink-0 text-xs text-muted-foreground">Optional</span>
+      </div>
+      <div>
+        <h3 className="text-sm font-semibold">{source.title}</h3>
+        <p className="text-xs text-muted-foreground">{source.hint}</p>
+      </div>
+      <p className="text-xs text-muted-foreground">Parser not built yet. This card takes no files.</p>
+      <Button variant="outline" className="mt-auto self-start" disabled>
+        <UploadIcon aria-hidden /> Upload files
+      </Button>
+    </div>
+  );
+}
+
 export default function Upload() {
   const { store, checklist, fileNames, handleFiles, loadSample, clearAll, status, progress, requests, deleteDay, requestDelete, bounds, hidden, ensureRange } = useData();
   const { isAdmin } = useAuth();
@@ -145,6 +214,8 @@ export default function Upload() {
   const [show, setShow] = useState("all");
   const [span, setSpan] = useState<DateSpan>(todaySpan);
   const [dow, setDow] = useState<Dow>("all");
+  const [upSpan, setUpSpan] = useState<DateSpan>(NO_SPAN); // the day files were uploaded
+  const [upHours, setUpHours] = useState<TimeRange>(FULL_DAY); // and the hour of that day
   const [ch, setCh] = useState<ChannelFilter>("all");
   const [cols, setCols] = useState<ColumnFilters>(NO_COLUMN_FILTERS); // one filter for each column of the table
   const setCol = <K extends keyof ColumnFilters>(k: K, v: ColumnFilters[K]) => setCols((c) => ({ ...c, [k]: v }));
@@ -166,14 +237,17 @@ export default function Upload() {
           const d = store[key];
           const chs = channelsOf(d);
           const [sales, channels, count, movement, grn] = [!!d.sales, chs.length > 0, !!d.nCounts, !!d.mv, !!d.grns?.length];
-          return { key, outlet: d.outlet, date: d.date, dateText: fmtD(d.date), iso: toIsoDate(d.date), sample: d.sample, sales, channels, chs, chLabels: chs.map((k) => CHANNEL_BY_KEY[k].label), count, movement, grn, complete: sales && count && movement, items: d.items?.length ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", atText: fmtTs(d.upAt), files: d.files ?? [] };
+          return { key, outlet: d.outlet, date: d.date, dateText: fmtD(d.date), iso: toIsoDate(d.date), sample: d.sample, sales, channels, chs, chLabels: chs.map((k) => CHANNEL_BY_KEY[k].label), count, movement, grn, complete: sales && count && movement, items: d.items?.length ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", atText: fmtTs(d.upAt), files: d.files ?? [], ...upParts(d.upAt) };
         })
         .sort((a, b) => dKey(b.date) - dKey(a.date) || a.outlet.localeCompare(b.outlet)),
     [store],
   );
 
   const hasChannel = (r: DayRow, c: ChannelFilter) => (c === "all" ? true : c === "none" ? r.chs.length === 0 : r.chs.includes(c));
-  const filtered = rows.filter((r) => (show === "all" || (show === "ok" ? r.complete : !r.complete)) && hasChannel(r, ch) && inFilter(r.iso, span, dow) && matchesColumns(r, cols) && matchesSearch(r, q));
+  // A day with no upload time cannot match once an uploaded day or hour is chosen.
+  const upOn = !isOpen(upSpan) || !isFullDay(upHours);
+  const uploadedIn = (r: DayRow) => !upOn || (r.upDay !== "" && inSpan(r.upDay, upSpan) && hourIn(r.upHour, upHours));
+  const filtered = rows.filter((r) => (show === "all" || (show === "ok" ? r.complete : !r.complete)) && hasChannel(r, ch) && inFilter(r.iso, span, dow) && uploadedIn(r) && matchesColumns(r, cols) && matchesSearch(r, q));
   // The channel dropdown: each platform with its logo and how many days have it, then the days with none.
   const channelOptions: SelectOption<ChannelFilter>[] = [
     { value: "all", label: "All channels", meta: String(rows.length) },
@@ -209,21 +283,26 @@ export default function Upload() {
   const triWord = (t: Tri, key: string) => (t === "yes" ? "loaded" : key === "grn" ? "none" : "missing");
   const view = useTableView(filtered, {
     pageSize: 10,
-    resetKey: `${q}|${show}|${ch}|${span.from}|${span.to}|${dow}|${JSON.stringify(cols)}`,
+    resetKey: `${q}|${show}|${ch}|${span.from}|${span.to}|${dow}|${upSpan.from}|${upSpan.to}|${upHours.from}|${upHours.to}|${JSON.stringify(cols)}`,
     sorts: { date: (r) => dKey(r.date), outlet: (r) => r.outlet, sales: (r) => Number(r.sales), channels: (r) => r.chs.length, count: (r) => Number(r.count), movement: (r) => Number(r.movement), grn: (r) => Number(r.grn), items: (r) => r.items, at: (r) => r.at },
   });
   const isos = rows.map((r) => r.iso).filter(Boolean).sort();
   const min = bounds ? fromIso(bounds.min) : isos.length ? fromIso(isos[0]) : new Date(2026, 0, 1);
   const max = fromIso(todayIso()); // the calendar runs up to today, even before today's files are uploaded
   const presets: DatePreset[] = datePresets();
+  // The days anything was uploaded, shaded on the "Uploaded" calendar so a person can pick a day and see who uploaded then.
+  const upDays = useMemo(() => new Set(rows.map((r) => r.upDay).filter(Boolean)), [rows]);
+  const upMin = upDays.size ? fromIso([...upDays].sort()[0]) : min;
   const colsOn = JSON.stringify(cols) !== JSON.stringify(NO_COLUMN_FILTERS);
-  const narrowed = q !== "" || show !== "all" || ch !== "all" || !isOpen(span) || dow !== "all" || colsOn;
+  const narrowed = q !== "" || show !== "all" || ch !== "all" || !isOpen(span) || dow !== "all" || upOn || colsOn;
   const clearFilters = () => {
     setQ("");
     setShow("all");
     setCh("all");
     setSpan(NO_SPAN);
     setDow("all");
+    setUpSpan(NO_SPAN);
+    setUpHours(FULL_DAY);
     setCols(NO_COLUMN_FILTERS);
   };
 
@@ -253,12 +332,42 @@ export default function Upload() {
 
       <OtherNamesNote names={hidden} />
 
-      <section aria-label="Upload files" className="flex flex-col gap-3">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {SOURCES.map((s) => (
-            <SourceCard key={s.kind} source={s} loadedText={loaded(s)} names={fileNames[s.kind]} over={over === s.kind} setOver={(on) => setOver(on ? s.kind : null)} onFiles={(f) => void handleFiles(f)} disabled={!!progress} />
+      <section aria-label="Upload files" className="flex flex-col gap-6">
+        {GROUPS.map((g) => {
+          const cards = SOURCES.filter((s) => g.kinds.includes(s.kind));
+          const mark = g.logo.type === "img" ? (
+            <SourceLogo big src={g.logo.src} name={g.logo.name} />
+          ) : (
+            <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              {CHANNEL_LOGOS.map((c) => (
+                <ChannelLogo key={c.key} channel={c} size="kpi" />
+              ))}
+            </span>
+          );
+          return (
+            <GroupPanel key={g.id} id={g.id} title={g.title} hint={g.hint} mark={mark} chip={`${cards.length} ${cards.length === 1 ? "file type" : "file types"}`}>
+              {cards.map((s) => (
+                <SourceCard key={s.kind} source={s} loadedText={loaded(s)} names={fileNames[s.kind]} over={over === s.kind} setOver={(on) => setOver(on ? s.kind : null)} onFiles={(f) => void handleFiles(f)} disabled={!!progress} />
+              ))}
+            </GroupPanel>
+          );
+        })}
+        <GroupPanel
+          items
+          id="items"
+          title="Sales by items"
+          hint="One item parser for every channel: what each item sold, at the till and on each platform. Layout only for now, the parsers come next."
+          mark={
+            <span className="flex size-11 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+              <Receipt aria-hidden className="size-6" />
+            </span>
+          }
+          chip="Not built yet"
+        >
+          {ITEM_SOURCES.map((s) => (
+            <ItemSourceCard key={s.id} source={s} />
           ))}
-        </div>
+        </GroupPanel>
         <p className="text-xs text-muted-foreground">The three required files for the same outlet and date make a day complete: POS sales, stock count and stock movement. A GRN is a delivery record, so it is optional, and a day without one is a day with no delivery. Sales by channel and checklists are optional too. Upload a week of files to build the history. You can also drop files on a card.</p>
         <div className="flex flex-wrap gap-2">
           {SHOW_SAMPLE ? (
@@ -297,6 +406,7 @@ export default function Upload() {
             ...(show !== "all" ? [{ key: "show", label: `Show: ${SHOW_LABEL[show]}`, onClear: () => setShow("all") }] : []),
             ...(ch !== "all" ? [{ key: "ch", label: `Channel: ${channelLabel(ch)}`, node: ch === "none" ? undefined : <span className="inline-flex items-center gap-1.5">Channel: <ChannelLogo channel={CHANNEL_BY_KEY[ch]} size="chip" showName={false} /> {channelLabel(ch)}</span>, onClear: () => setCh("all") }] : []),
             ...(!isOpen(span) ? [{ key: "span", label: `Dates: ${spanText(span)}`, onClear: () => setSpan(NO_SPAN) }] : []),
+            ...(upOn ? [{ key: "up", label: `Uploaded: ${[isOpen(upSpan) ? "" : spanText(upSpan), isFullDay(upHours) ? "" : timeText(upHours)].filter(Boolean).join(" · ")}`, onClear: () => { setUpSpan(NO_SPAN); setUpHours(FULL_DAY); } }] : []),
             ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
             ...(cols.outlet ? [{ key: "outlet", label: `Outlet: ${cols.outlet}`, onClear: () => setCol("outlet", "") }] : []),
             ...(cols.by ? [{ key: "by", label: `Uploaded by: ${cols.by === NO_UPLOADER ? "not recorded" : cols.by}`, onClear: () => setCol("by", "") }] : []),
@@ -318,7 +428,8 @@ export default function Upload() {
             ]}
           />
           <FilterSelect boxed label="Outlet" value={cols.outlet || ANY} onChange={(v) => setCol("outlet", v === ANY ? "" : v)} options={outletOptions} />
-          <DateRangeFilter label="Dates" value={span} onChange={setSpan} min={min} max={max} dow={dow} onDowChange={setDow} presets={presets} />
+          <DateRangeFilter label="Dates" value={span} onChange={setSpan} min={min} max={max} dow={dow} onDowChange={setDow} presets={presets} hideTime />
+          <DateRangeFilter label="Uploaded" value={upSpan} onChange={setUpSpan} min={upMin} max={max} hours={upHours} onHoursChange={setUpHours} timeNote="Shows only the files uploaded in these hours, by the time shown in the Uploaded column." marked={upDays} markedLabel="Day files were uploaded" />
         </FilterBar>
 
         <Card className="gap-0 p-0 shadow-sm">

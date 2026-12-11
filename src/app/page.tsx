@@ -254,13 +254,13 @@ function Dashboard() {
                   rows={foodKnown
                     ? [
                         { name: "Net sales", range: [0, net], text: `RM ${compact(net)}`, share: 100, color: "var(--muted-foreground)" },
-                        { name: "Fees", range: [net - ov.pnl.fees, net], text: `−${compact(ov.pnl.fees)}`, share: ov.pnl.feesPct, color: "var(--muted-foreground)" },
-                        { name: "Food", range: [ov.pnl.gross, net - ov.pnl.fees], text: `−${compact(ov.pnl.food)}`, share: ov.pnl.foodPct, color: "var(--muted-foreground)" },
+                        { name: "Fees", range: [net - ov.pnl.fees, net], text: `−RM ${compact(ov.pnl.fees)}`, share: ov.pnl.feesPct, color: "var(--muted-foreground)" },
+                        { name: "Food", range: [ov.pnl.gross, net - ov.pnl.fees], text: `−RM ${compact(ov.pnl.food)}`, share: ov.pnl.foodPct, color: "var(--muted-foreground)" },
                         { name: "Gross profit", range: [0, ov.pnl.gross], text: `RM ${compact(ov.pnl.gross)}`, share: ov.pnl.margin, color: "var(--primary)" },
                       ]
                     : [
                         { name: "Net sales", range: [0, net], text: `RM ${compact(net)}`, share: 100, color: "var(--muted-foreground)" },
-                        { name: "Fees", range: [net - ov.pnl.fees, net], text: `−${compact(ov.pnl.fees)}`, share: ov.pnl.feesPct, color: "var(--muted-foreground)" },
+                        { name: "Fees", range: [net - ov.pnl.fees, net], text: `−RM ${compact(ov.pnl.fees)}`, share: ov.pnl.feesPct, color: "var(--muted-foreground)" },
                       ]}
                 />
               }
@@ -279,8 +279,11 @@ function Dashboard() {
                   label={`The ${ov.food.items.length} items short most, ${ov.food.items.map((i) => `${i.name} ${rmShort(i.short)}`).join(", ")}.`}
                   domain={maxItem * 1.05}
                   hint="Click to open Food variance"
+                  valueTitle="Short (RM)"
+                  nameTitle="Item"
+                  legend={[{ color: "var(--danger)", label: "Short (RM)" }]}
                   onOpen={go("/variance")}
-                  rows={ov.food.items.map((t) => ({ key: t.name, label: t.name, value: t.short, text: `−${compact(t.short)}`, color: "var(--danger)", tip: [["Short", `−${rmShort(t.short)}`], ["Of all short", `${ov.food.short ? Math.round((t.short / ov.food.short) * 100) : 0}%`]] }))}
+                  rows={ov.food.items.map((t) => ({ key: t.name, label: t.name, value: t.short, text: `−RM ${compact(t.short)}`, color: "var(--danger)", tip: [["Short", `−${rmShort(t.short)}`], ["Of all short", `${ov.food.short ? Math.round((t.short / ov.food.short) * 100) : 0}%`]] }))}
                 />
               }
               linkText="Open food variance"
@@ -297,11 +300,14 @@ function Dashboard() {
                   label={`Checks over ${days.length} loaded outlet days: stock count ${nCount}, POS deductions ${nDed}, and a GRN uploaded on ${nGrn} (a delivery record, not a check).`}
                   domain={100}
                   hint="Click to open Count & GRN"
+                  valueTitle="Outlet days with the check done (% of days)"
+                  nameTitle="Check"
+                  legend={[{ color: "var(--success)", label: "Done on every day" }, { color: "var(--warning)", label: "Missing on some days" }, { color: "var(--muted-foreground)", label: "GRN uploaded (a delivery record)" }]}
                   onOpen={go("/discipline")}
                   rows={[
-                    { key: "c", label: "Stock count", value: (nCount / (days.length || 1)) * 100, text: `${nCount} of ${days.length}`, color: nCount === days.length ? "var(--success)" : "var(--warning)" },
-                    { key: "g", label: "GRN uploaded", value: (nGrn / (days.length || 1)) * 100, text: `${nGrn} of ${days.length}`, color: "var(--muted-foreground)" },
-                    { key: "d", label: "POS deductions", value: (nDed / (days.length || 1)) * 100, text: `${nDed} of ${days.length}`, color: nDed === days.length ? "var(--success)" : "var(--warning)" },
+                    { key: "c", label: "Stock count", value: (nCount / (days.length || 1)) * 100, text: `${nCount} of ${days.length} days`, color: nCount === days.length ? "var(--success)" : "var(--warning)" },
+                    { key: "g", label: "GRN uploaded", value: (nGrn / (days.length || 1)) * 100, text: `${nGrn} of ${days.length} days`, color: "var(--muted-foreground)" },
+                    { key: "d", label: "POS deductions", value: (nDed / (days.length || 1)) * 100, text: `${nDed} of ${days.length} days`, color: nDed === days.length ? "var(--success)" : "var(--warning)" },
                   ]}
                 />
               }
@@ -354,6 +360,9 @@ function Dashboard() {
                   domain={100}
                   target={{ value: TREAMS_TARGET, text: `Target ${TREAMS_TARGET}%` }}
                   hint="Click to open Treeams"
+                  valueTitle="Tasks done (% of tasks)"
+                  nameTitle="Checklist"
+                  legend={[{ color: "var(--primary)", label: "Under the target" }, { color: "var(--muted-foreground)", label: "On target" }, { color: "var(--muted-foreground)", shape: "dash", label: `Target ${TREAMS_TARGET}%` }]}
                   onOpen={go("/treeams")}
                   rows={ov.treeams.byType.map((t) => ({ key: t.type, label: t.label, value: t.pct, text: `${t.pct.toFixed(0)}%`, color: t.pct < TREAMS_TARGET ? "var(--primary)" : undefined, tip: [["Tasks done", `${t.pct.toFixed(1)}%`], ["Target", `${TREAMS_TARGET}%`]] }))}
                 />

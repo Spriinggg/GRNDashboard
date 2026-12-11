@@ -85,6 +85,13 @@
   --chart-3: oklch(0.439 0 0);
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
+  /* The menu categories in every chart, table swatch and legend. One colour for each, fixed, so Pizza is always the brand red and Sides is always the same brown.
+     They are the US Pizza kitchen: the red of the brand, espresso brown, crust sand and a cool teal for contrast. They differ in hue and in lightness, so they stay apart in
+     print and for colour-blind readers, and none is green or yellow (those mean status) or a platform colour. See DESIGN.md 6.7, "Colours of the menu categories". */
+  --cat-pizza: var(--primary);
+  --cat-sides: oklch(0.36 0.035 55);
+  --cat-combo: oklch(0.8 0.08 72);
+  --cat-pasta: oklch(0.58 0.09 210);
   --radius: 0.875rem;
   --sidebar: oklch(0.99 0.006 85);
   --sidebar-foreground: oklch(0.25 0.02 60);

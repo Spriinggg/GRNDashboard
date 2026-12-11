@@ -1,6 +1,7 @@
 "use client";
 
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Line, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
+import { X_H, X_H_ONLY, xTitle, yTitle } from "@/components/chart-kit";
 import { fmtFull, fmtShort } from "@/components/drill-chart";
 import type { DayPoint, HourPoint, WeekdayPoint } from "@/lib/labour-mock";
 import { TARGET } from "@/lib/labour-mock";
@@ -28,12 +29,12 @@ export function LabourBars({ rows, hasSelection, onPick, label }: { rows: Labour
     if (k) onPick(k);
   };
   return (
-    <div role="img" aria-label={label} style={{ height: rows.length * 34 + 28 }}>
+    <div role="img" aria-label={label} style={{ height: rows.length * 34 + 28 + X_H_ONLY }}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} layout="vertical" margin={{ top: 16, right: 64, bottom: 2, left: 0 }} barCategoryGap={8}>
           <CartesianGrid horizontal={false} stroke="var(--border)" />
-          <XAxis type="number" hide domain={[0, max]} />
-          <YAxis type="category" dataKey="name" width={150} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 22 ? v.slice(0, 21) + "…" : v)} />
+          <XAxis type="number" tick={false} tickLine={false} axisLine={false} height={X_H_ONLY} label={xTitle("Labour cost (% of net sales)")} domain={[0, max]} />
+          <YAxis type="category" dataKey="name" width={170} label={yTitle("Outlet")} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 22 ? v.slice(0, 21) + "…" : v)} />
           <ReferenceLine x={TARGET} stroke="var(--muted-foreground)" strokeDasharray="6 5" label={{ value: `Target ${TARGET}%`, position: "top", fill: "var(--muted-foreground)", fontSize: 11 }} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
@@ -69,12 +70,12 @@ export type LabourDot = { name: string; area: string; sales: number; pct: number
 // whose crew costs a lot for what it sells. Click a dot to open that outlet.
 export function LabourScatter({ dots, onPick, label }: { dots: LabourDot[]; onPick: (name: string) => void; label: string }) {
   return (
-    <div role="img" aria-label={label} className="h-[360px]">
+    <div role="img" aria-label={label} className="h-[392px]">
       <ResponsiveContainer width="100%" height="100%">
         <ScatterChart margin={{ top: 12, right: 16, bottom: 8, left: 0 }}>
           <CartesianGrid stroke="var(--border)" />
-          <XAxis type="number" dataKey="sales" name="Net sales" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} tickFormatter={(v) => rmk(Number(v))} domain={["dataMin - 5000", "dataMax + 5000"]} />
-          <YAxis type="number" dataKey="pct" name="Labour" tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => `${Number(v).toFixed(0)}%`} domain={["dataMin - 1", "dataMax + 1"]} />
+          <XAxis type="number" dataKey="sales" name="Net sales" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle("Net sales (RM)")} tickFormatter={(v) => rmk(Number(v))} domain={["dataMin - 5000", "dataMax + 5000"]} />
+          <YAxis type="number" dataKey="pct" name="Labour" tick={axis} tickLine={false} axisLine={false} width={64} label={yTitle("Labour cost (% of net sales)")} tickFormatter={(v) => `${Number(v).toFixed(0)}%`} domain={["dataMin - 1", "dataMax + 1"]} />
           <ReferenceLine y={TARGET} stroke="var(--muted-foreground)" strokeDasharray="6 5" />
           <Tooltip
             cursor={{ strokeDasharray: "3 3" }}
@@ -110,13 +111,13 @@ export function LabourTrend({ data, label }: { data: DayPoint[]; label: string }
   const hi = Math.max(...data.map((d) => d.pct), TARGET) + 2;
   const lo = Math.max(0, Math.min(...data.map((d) => d.pct), TARGET) - 4);
   return (
-    <div role="img" aria-label={label} className="h-[320px]">
+    <div role="img" aria-label={label} className="h-[352px]">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 12 ? Math.ceil(data.length / 10) - 1 : 0} />
-          <YAxis yAxisId="rm" tick={axis} tickLine={false} axisLine={false} width={52} tickFormatter={(v) => rmk(Number(v))} />
-          <YAxis yAxisId="pct" orientation="right" domain={[Math.floor(lo), Math.ceil(hi)]} tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => `${v}%`} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 12 ? Math.ceil(data.length / 10) - 1 : 0} height={X_H} label={xTitle("Day")} />
+          <YAxis yAxisId="rm" tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle("Labour cost (RM)")} tickFormatter={(v) => rmk(Number(v))} />
+          <YAxis yAxisId="pct" orientation="right" domain={[Math.floor(lo), Math.ceil(hi)]} tick={axis} tickLine={false} axisLine={false} width={64} label={yTitle("Labour cost (% of net sales)", "right")} tickFormatter={(v) => `${v}%`} />
           <ReferenceLine yAxisId="pct" y={TARGET} stroke="var(--muted-foreground)" strokeDasharray="6 5" />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
@@ -130,7 +131,7 @@ export function LabourTrend({ data, label }: { data: DayPoint[]; label: string }
                   {line("Labour cost", fmtFull("sales", d.cost))}
                   {line("Net sales", fmtFull("sales", d.sales))}
                   {line("Labour share", `${d.pct.toFixed(1)}%`)}
-                  {line("Hours worked", Math.round(d.hours).toLocaleString("en"))}
+                  {line("Hours worked", `${Math.round(d.hours).toLocaleString("en")} hours`)}
                 </div>
               );
             }}
@@ -147,12 +148,12 @@ export function LabourTrend({ data, label }: { data: DayPoint[]; label: string }
 export function WeekdayBars({ data, label }: { data: WeekdayPoint[]; label: string }) {
   const max = Math.max(...data.map((d) => d.pct), TARGET) * 1.15;
   return (
-    <div role="img" aria-label={label} className="h-[320px]">
+    <div role="img" aria-label={label} className="h-[352px]">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 22, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={40} domain={[0, max]} tickFormatter={(v) => `${Number(v).toFixed(0)}%`} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle("Day of the week")} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={60} label={yTitle("Labour cost (% of net sales)")} domain={[0, max]} tickFormatter={(v) => `${Number(v).toFixed(0)}%`} />
           <ReferenceLine y={TARGET} stroke="var(--muted-foreground)" strokeDasharray="6 5" label={{ value: `Target ${TARGET}%`, position: "insideTopRight", fill: "var(--muted-foreground)", fontSize: 11 }} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
@@ -189,13 +190,13 @@ const VERDICT = { short: "Short of staff: one person serves much more than usual
 export function HourChart({ data, label }: { data: HourPoint[]; label: string }) {
   if (!data.length) return <p className="py-16 text-center text-sm text-muted-foreground">The shift hours are 10:00 to 23:00. Choose a time of day inside them in the date filter.</p>;
   return (
-    <div role="img" aria-label={label} className="h-[320px]">
+    <div role="img" aria-label={label} className="h-[352px]">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={0} />
-          <YAxis yAxisId="rm" tick={axis} tickLine={false} axisLine={false} width={52} tickFormatter={(v) => rmk(Number(v))} />
-          <YAxis yAxisId="staff" orientation="right" domain={[0, "dataMax + 1"]} tick={axis} tickLine={false} axisLine={false} width={32} allowDecimals={false} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={0} height={X_H} label={xTitle("Hour of the day")} />
+          <YAxis yAxisId="rm" tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle("Net sales (RM)")} tickFormatter={(v) => rmk(Number(v))} />
+          <YAxis yAxisId="staff" orientation="right" domain={[0, "dataMax + 1"]} tick={axis} tickLine={false} axisLine={false} width={52} label={yTitle("Staff on shift (people)", "right")} allowDecimals={false} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
             content={(p) => {
@@ -206,7 +207,7 @@ export function HourChart({ data, label }: { data: HourPoint[]; label: string })
                 <div style={box} className="min-w-56 px-3 py-2.5 shadow-sm">
                   <p className="mb-1 font-semibold">{d.label}</p>
                   {line("Sales in the hour", fmtFull("sales", d.sales))}
-                  {line("Staff on shift", d.staff.toFixed(1))}
+                  {line("Staff on shift", `${d.staff.toFixed(1)} staff`)}
                   {line("Sales for each staff", fmtFull("sales", d.perStaff))}
                   <p className="mt-1.5 border-t pt-1.5">{VERDICT[d.verdict]}</p>
                 </div>

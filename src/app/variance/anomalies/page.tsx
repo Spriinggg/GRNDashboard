@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
-import { Legend, axis, box, compact, dm, formatRm as rm, qty, signed } from "@/components/chart-kit";
+import { Legend, X_H, axis, box, compact, dm, formatRm as rm, qty, signed, xTitle, yTitle } from "@/components/chart-kit";
 import { useData } from "@/components/data-provider";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import type { DatePreset } from "@/components/date-range-filter";
@@ -282,8 +282,8 @@ export default function AnomalyVariance() {
                   }}
                 >
                   <CartesianGrid vertical={false} stroke="var(--border)" />
-                  <XAxis dataKey="key" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} tickFormatter={(k: string) => (unit === "month" ? periodLabel(k, unit).slice(0, 3) : dm(k))} interval={trend.length > 12 ? Math.ceil(trend.length / 8) - 1 : 0} />
-                  <YAxis tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => compact(Number(v))} />
+                  <XAxis dataKey="key" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} tickFormatter={(k: string) => (unit === "month" ? periodLabel(k, unit).slice(0, 3) : dm(k))} interval={trend.length > 12 ? Math.ceil(trend.length / 8) - 1 : 0} height={X_H} label={xTitle(unit === "month" ? "Month" : "Day")} />
+                  <YAxis tick={axis} tickLine={false} axisLine={false} width={64} label={yTitle("Value flagged (RM)")} tickFormatter={(v) => compact(Number(v))} />
                   <Tooltip
                     cursor={{ stroke: "var(--border)", strokeWidth: 1 }}
                     content={(p) => {
@@ -293,7 +293,7 @@ export default function AnomalyVariance() {
                       return (
                         <div style={box} className="min-w-52 px-3 py-2.5 shadow-sm">
                           <p className="mb-1 font-semibold">{periodLabel(b.key, unit)}</p>
-                          <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Counts flagged</span><b className="font-semibold">{b.count}</b></p>
+                          <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Counts flagged</span><b className="font-semibold">{b.count} {b.count === 1 ? "count" : "counts"}</b></p>
                           <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Short</span><b className="font-semibold">{rm(b.short)}</b></p>
                           <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Over</span><b className="font-semibold">{rm(b.over)}</b></p>
                           <p className="mt-1.5 text-primary">{selP === b.key ? `Click to show every ${unit}` : `Click to look at this ${unit}`}</p>
@@ -324,7 +324,8 @@ export default function AnomalyVariance() {
               <h2 className="text-base font-semibold">Why they were flagged</h2>
               <p className="text-xs text-muted-foreground">How many counts each rule found. A count can be found by more than one rule. Click a column to look at it.</p>
             </div>
-            <Columns rows={reasonRows} mode="count" hasSelection={selR !== null} onPick={(k) => toggle<Reason>(setSelR)(k as Reason)} label="Counts flagged by each rule." height={260} />
+            <Columns rows={reasonRows} mode="count" xLabel="Rule" hasSelection={selR !== null} onPick={(k) => toggle<Reason>(setSelR)(k as Reason)} label="Counts flagged by each rule." height={260} />
+            <Legend items={[{ color: "var(--primary)", label: "Counts flagged (count)" }]} />
           </div>
         </section>
       </Card>
@@ -361,8 +362,8 @@ export default function AnomalyVariance() {
             <ResponsiveContainer width="100%" height="100%">
               <ScatterChart margin={{ top: 8, right: 12, bottom: 18, left: 0 }}>
                 <CartesianGrid stroke="var(--border)" />
-                <XAxis type="number" dataKey="x" name="System" scale="log" domain={[scatter.lo, scatter.hi]} ticks={scatter.ticks} allowDataOverflow tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} tickFormatter={(v) => qtyTick(Number(v))} label={{ value: "System quantity", position: "insideBottom", offset: -10, fontSize: 12, fill: "var(--muted-foreground)" }} />
-                <YAxis type="number" dataKey="y" name="Counted" scale="log" domain={[scatter.lo, scatter.hi]} ticks={scatter.ticks} allowDataOverflow tick={axis} tickLine={false} axisLine={false} width={48} tickFormatter={(v) => qtyTick(Number(v))} />
+                <XAxis type="number" dataKey="x" name="System" scale="log" domain={[scatter.lo, scatter.hi]} ticks={scatter.ticks} allowDataOverflow tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} tickFormatter={(v) => qtyTick(Number(v))} label={{ ...xTitle("System quantity (qty, log scale)"), offset: -10 }} />
+                <YAxis type="number" dataKey="y" name="Counted" scale="log" domain={[scatter.lo, scatter.hi]} ticks={scatter.ticks} allowDataOverflow tick={axis} tickLine={false} axisLine={false} width={68} label={yTitle("Counted quantity (qty, log scale)")} tickFormatter={(v) => qtyTick(Number(v))} />
                 <ZAxis range={[28, 28]} />
                 <ReferenceLine segment={[{ x: scatter.lo, y: scatter.lo }, { x: scatter.hi, y: scatter.hi }]} stroke="var(--foreground)" strokeOpacity={0.4} strokeDasharray="4 4" />
                 <Tooltip

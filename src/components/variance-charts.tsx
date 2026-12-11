@@ -1,6 +1,7 @@
 "use client";
 
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { X_H, X_H_ONLY, xTitle, yTitle } from "@/components/chart-kit";
 import { fmtFull, fmtShort } from "@/components/drill-chart";
 
 const axis = { fontSize: 12, fill: "var(--muted-foreground)" } as const;
@@ -19,12 +20,12 @@ export function ShortBars({ rows, hasSelection, onPick, label, noun }: { rows: S
     if (k) onPick(k);
   };
   return (
-    <div role="img" aria-label={label} style={{ height: rows.length * 34 + 16 }}>
+    <div role="img" aria-label={label} style={{ height: rows.length * 34 + 16 + X_H_ONLY }}>
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} layout="vertical" margin={{ top: 2, right: 110, bottom: 2, left: 0 }} barCategoryGap={8}>
           <CartesianGrid horizontal={false} stroke="var(--border)" />
-          <XAxis type="number" hide domain={[0, "dataMax"]} />
-          <YAxis type="category" dataKey="name" width={150} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 22 ? v.slice(0, 21) + "…" : v)} />
+          <XAxis type="number" tick={false} tickLine={false} axisLine={false} height={X_H_ONLY} label={xTitle("Short (RM)")} domain={[0, "dataMax"]} />
+          <YAxis type="category" dataKey="name" width={170} label={yTitle(noun[0].toUpperCase() + noun.slice(1))} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 22 ? v.slice(0, 21) + "…" : v)} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
             content={(p) => {
@@ -60,13 +61,13 @@ export type DayPoint = { label: string; sub: string; short: number; net: number;
 // What was short on each day, as columns, and that as a share of the day's sales, as a line.
 export function DayTrend({ data, label }: { data: DayPoint[]; label: string }) {
   return (
-    <div role="img" aria-label={label} className="h-[320px]">
+    <div role="img" aria-label={label} className="h-[352px]">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 12 ? Math.ceil(data.length / 10) - 1 : 0} />
-          <YAxis yAxisId="rm" tick={axis} tickLine={false} axisLine={false} width={52} tickFormatter={(v) => rmk(Number(v))} />
-          <YAxis yAxisId="pct" orientation="right" tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => `${Number(v).toFixed(1)}%`} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 12 ? Math.ceil(data.length / 10) - 1 : 0} height={X_H} label={xTitle("Day")} />
+          <YAxis yAxisId="rm" tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle("Short (RM)")} tickFormatter={(v) => rmk(Number(v))} />
+          <YAxis yAxisId="pct" orientation="right" tick={axis} tickLine={false} axisLine={false} width={64} label={yTitle("Short (% of net sales)", "right")} tickFormatter={(v) => `${Number(v).toFixed(1)}%`} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
             content={(p) => {

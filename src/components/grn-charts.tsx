@@ -1,7 +1,7 @@
 "use client";
 
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Legend, axis, box } from "@/components/chart-kit";
+import { Legend, X_H, axis, box, xTitle, yTitle } from "@/components/chart-kit";
 import { Tip } from "@/components/tip";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import type { OutletRoll, Totals, TrendPoint } from "@/lib/grn-check";
@@ -81,12 +81,12 @@ export function MatchTrend({ points }: { points: TrendPoint[] }) {
         <p className="text-xs text-muted-foreground">Share of checked items that matched, {weekly ? "week by week" : "day by day"}. A day with no Stock Movement has no point.</p>
       </div>
       {checkedPoints.length ? (
-        <div role="img" aria-label={label} className="h-52">
+        <div role="img" aria-label={label} className="h-[232px]">
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={points} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--border)" />
-              <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={false} minTickGap={28} />
-              <YAxis domain={[0, 100]} ticks={[0, 50, 100]} tickFormatter={(v) => `${v}%`} tick={axis} tickLine={false} axisLine={false} width={42} />
+              <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={false} minTickGap={28} height={X_H} label={xTitle(weekly ? "Week" : "Day")} />
+              <YAxis domain={[0, 100]} ticks={[0, 50, 100]} tickFormatter={(v) => `${v}%`} tick={axis} tickLine={false} axisLine={false} width={62} label={yTitle("Items matched (% of items checked)")} />
               <Tooltip
                 cursor={{ stroke: "var(--border)" }}
                 content={(p) => {
@@ -101,7 +101,7 @@ export function MatchTrend({ points }: { points: TrendPoint[] }) {
                       ) : (
                         <>
                           <p className="tabular-nums">
-                            <b>{Math.round(d.rate)}%</b> matched ({n(d.matched)} of {n(d.checked)})
+                            <b>{Math.round(d.rate)}%</b> matched ({n(d.matched)} of {n(d.checked)} items)
                           </p>
                           {d.unchecked ? <p className="text-muted-foreground tabular-nums">{n(d.unchecked)} not checked yet</p> : null}
                         </>

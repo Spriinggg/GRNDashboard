@@ -1,5 +1,6 @@
 "use client";
 
+import { Legend } from "@/components/chart-kit";
 import { ArrowLeft, ChevronRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useData } from "@/components/data-provider";
@@ -246,7 +247,7 @@ function TreeamsView({ checklist, dates }: { checklist: ReturnType<typeof useDat
               <h2 className="text-base font-semibold">Checklists done, by outlet</h2>
               <p className="text-xs text-muted-foreground">The ten outlets furthest under the {TARGET}% target. {under} of {rows.length} are under it. Click one to look at it.</p>
             </div>
-            <ComplianceBars rows={outletBars} hasSelection={sel !== null} onPick={pickOutlet} hint="Click to look at this outlet" label={`Checklists done for the ten lowest outlets against the ${TARGET} percent target. ${under} of ${rows.length} outlets are under it.`} />
+            <ComplianceBars nameTitle="Outlet" rows={outletBars} hasSelection={sel !== null} onPick={pickOutlet} hint="Click to look at this outlet" label={`Checklists done for the ten lowest outlets against the ${TARGET} percent target. ${under} of ${rows.length} outlets are under it.`} />
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-[3px] bg-primary/90" /> Under the target</span>
               <span className="flex items-center gap-1.5"><i aria-hidden className="inline-block size-2.5 rounded-[3px] bg-muted-foreground/60" /> On target</span>
@@ -258,7 +259,8 @@ function TreeamsView({ checklist, dates }: { checklist: ReturnType<typeof useDat
               <h2 className="text-base font-semibold">Checklists done, by type</h2>
               <p className="text-xs text-muted-foreground">{cap(scope)}. {worstType ? `${worstType.name} is the weakest at ${Math.round(worstType.pct)}%.` : ""} Click one to show only that checklist.</p>
             </div>
-            <ComplianceBars rows={typeBars} hasSelection={ctype !== "all"} onPick={pickType} hint="Click to show only this checklist" label={`Checklists done for each type against the ${TARGET} percent target. ${worstType ? `${worstType.name} is the weakest.` : ""}`} />
+            <ComplianceBars nameTitle="Checklist" rows={typeBars} hasSelection={ctype !== "all"} onPick={pickType} hint="Click to show only this checklist" label={`Checklists done for each type against the ${TARGET} percent target. ${worstType ? `${worstType.name} is the weakest.` : ""}`} />
+            <Legend items={[{ color: "var(--primary)", label: "Under the target" }, { color: "var(--muted-foreground)", label: "On target" }, { color: "var(--muted-foreground)", shape: "dash", label: `Target ${TARGET}%` }]} />
             <p className="text-xs text-muted-foreground">Opening is done before the doors open, Closing after the last order, Manager is the daily objectives and hourly tasks and Cash is the cash deposit.</p>
           </div>
         </section>
@@ -309,6 +311,7 @@ function TreeamsView({ checklist, dates }: { checklist: ReturnType<typeof useDat
               <p className="text-xs text-muted-foreground">{lowDay ? `${lowDay.label} is the lowest at ${lowDay.pct.toFixed(1)}%. ` : ""}Busy days push the closing routine aside.</p>
             </div>
             <WeekdayBars data={weekday} label="Share of checklists done on each day of the week against the target." />
+            <Legend items={[{ color: "var(--primary)", label: "Under the target" }, { color: "var(--muted-foreground)", label: "On target" }, { color: "var(--muted-foreground)", shape: "dash", label: `Target ${TARGET}%` }]} />
           </div>
         </section>
       </Card>

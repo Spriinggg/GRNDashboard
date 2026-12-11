@@ -1,4 +1,5 @@
 "use client";
+import { Legend } from "@/components/chart-kit";
 import { useTimeRange } from "@/components/time-range-provider";
 import { hourIn } from "@/lib/time-range";
 import { withSalesVersion } from "@/components/with-sales-version";
@@ -243,6 +244,7 @@ function LabourVsSales() {
               <p className="text-xs text-muted-foreground">The crew is much the same every day and sales are not, so the quiet days run high.</p>
             </div>
             <WeekdayBars data={weekday} label="Labour share of net sales on each day of the week against the target." />
+            <Legend items={[{ color: "var(--primary)", label: "Over the target" }, { color: "var(--muted-foreground)", label: "Within the target" }, { color: "var(--muted-foreground)", shape: "dash", label: "Target (% of net sales)" }]} />
           </div>
         </section>
       </Card>

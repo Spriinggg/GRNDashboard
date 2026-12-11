@@ -50,6 +50,7 @@ export function AppSidebar() {
           children: [
             { label: "By outlet", href: "/sales/by-outlet" },
             { label: "By channel", href: "/sales/by-channel" },
+            { label: "Item sales", href: "/sales/items" },
           ],
         },
         { label: "Profit & loss", icon: BadgeDollarSign, href: "/pnl" },

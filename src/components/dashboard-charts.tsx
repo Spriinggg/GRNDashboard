@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
+import { Legend, X_H, X_H_ONLY, xTitle, yTitle, type LegendItem } from "@/components/chart-kit";
 import { cn } from "@/lib/utils";
 
 // The small interactive charts of the Dashboard. Point at a mark to read it, click a mark to open the page behind it
@@ -23,7 +24,8 @@ const rm = (v: number) => `RM ${Math.round(v).toLocaleString("en")}`;
 export function SalesArea({ data, label, onOpen }: { data: { label: string; value: number }[]; label: string; onOpen: () => void }) {
   const reduce = useReducedMotion();
   return (
-    <div role="img" aria-label={label} className="h-[230px] cursor-pointer">
+    <div className="flex flex-col gap-2">
+    <div role="img" aria-label={label} className="h-[250px] cursor-pointer">
       <ResponsiveContainer width="100%" height="100%">
         <AreaChart data={data} margin={{ top: 8, right: 6, bottom: 0, left: 0 }} onClick={onOpen}>
           <defs>
@@ -33,8 +35,8 @@ export function SalesArea({ data, label, onOpen }: { data: { label: string; valu
             </linearGradient>
           </defs>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 8 ? Math.ceil(data.length / 6) - 1 : 0} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => compact(Number(v))} domain={[0, "dataMax"]} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 8 ? Math.ceil(data.length / 6) - 1 : 0} height={X_H} label={xTitle("Day")} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={64} label={yTitle("Net sales (RM)")} tickFormatter={(v) => compact(Number(v))} domain={[0, "dataMax"]} />
           <Tooltip
             cursor={{ stroke: "var(--muted-foreground)", strokeDasharray: "3 3" }}
             content={(p) => {
@@ -53,6 +55,8 @@ export function SalesArea({ data, label, onOpen }: { data: { label: string; valu
           <Area type="monotone" dataKey="value" stroke="var(--primary)" strokeWidth={2} fill="url(#dash-sales)" isAnimationActive={!reduce} activeDot={{ r: 4, fill: "var(--primary)", stroke: "var(--card)", strokeWidth: 2 }} />
         </AreaChart>
       </ResponsiveContainer>
+    </div>
+    <Legend items={[{ color: "var(--primary)", shape: "line", label: "Net sales a day (RM)" }]} />
     </div>
   );
 }
@@ -115,16 +119,17 @@ export function Ring({ slices, unit, label, onOpen, total, fmt = (v) => v.toLoca
 export type HRow = { key: string; label: string; value: number; text: string; color?: string; tip?: [string, string][] };
 
 // Horizontal bars with the figure at the end and an optional dashed target. Point at a bar for details and click to open.
-export function HBars({ rows, domain, target, label, onOpen, hint }: { rows: HRow[]; domain: number; target?: { value: number; text: string }; label: string; onOpen: () => void; hint: string }) {
+export function HBars({ rows, domain, target, label, onOpen, hint, valueTitle, nameTitle, legend }: { rows: HRow[]; domain: number; target?: { value: number; text: string }; label: string; onOpen: () => void; hint: string; valueTitle: string; nameTitle: string; legend: LegendItem[] }) {
   const reduce = useReducedMotion();
   if (!rows.length) return <p className="py-8 text-center text-sm text-muted-foreground">Nothing to show for these filters.</p>;
   return (
-    <div role="img" aria-label={label} className="cursor-pointer" style={{ height: rows.length * 34 + (target ? 30 : 12) }}>
+    <div className="flex flex-col gap-2">
+    <div role="img" aria-label={label} className="cursor-pointer" style={{ height: rows.length * 34 + (target ? 30 : 12) + X_H_ONLY }}>
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={rows} layout="vertical" margin={{ top: target ? 18 : 2, right: 64, bottom: 0, left: 0 }} barCategoryGap={8} onClick={onOpen}>
+        <BarChart data={rows} layout="vertical" margin={{ top: target ? 18 : 2, right: 84, bottom: 0, left: 0 }} barCategoryGap={8} onClick={onOpen}>
           <CartesianGrid horizontal={false} stroke="var(--border)" />
-          <XAxis type="number" hide domain={[0, domain]} />
-          <YAxis type="category" dataKey="label" width={118} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fontSize: 12, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 17 ? v.slice(0, 16) + "…" : v)} />
+          <XAxis type="number" tick={false} tickLine={false} axisLine={false} height={X_H_ONLY} label={xTitle(valueTitle)} domain={[0, domain]} />
+          <YAxis type="category" dataKey="label" width={138} label={yTitle(nameTitle)} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fontSize: 12, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 17 ? v.slice(0, 16) + "…" : v)} />
           {target ? <ReferenceLine x={target.value} stroke="var(--muted-foreground)" strokeDasharray="6 5" label={{ value: target.text, position: "top", fill: "var(--muted-foreground)", fontSize: 11 }} /> : null}
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
@@ -150,6 +155,8 @@ export function HBars({ rows, domain, target, label, onOpen, hint }: { rows: HRo
         </BarChart>
       </ResponsiveContainer>
     </div>
+    <Legend items={legend} />
+    </div>
   );
 }
 
@@ -159,12 +166,13 @@ export type WaterRow = { name: string; range: [number, number]; text: string; sh
 export function Waterfall({ rows, label, onOpen }: { rows: WaterRow[]; label: string; onOpen: () => void }) {
   const reduce = useReducedMotion();
   return (
-    <div role="img" aria-label={label} className="h-[210px] cursor-pointer">
+    <div className="flex flex-col gap-2">
+    <div role="img" aria-label={label} className="h-[240px] cursor-pointer">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} margin={{ top: 22, right: 4, bottom: 0, left: 0 }} onClick={onOpen}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="name" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={0} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={40} tickFormatter={(v) => compact(Number(v))} />
+          <XAxis dataKey="name" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={0} height={X_H} label={xTitle("Step")} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={60} label={yTitle("Amount (RM)")} tickFormatter={(v) => compact(Number(v))} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
             content={(p) => {
@@ -190,6 +198,8 @@ export function Waterfall({ rows, label, onOpen }: { rows: WaterRow[]; label: st
         </BarChart>
       </ResponsiveContainer>
     </div>
+    <Legend items={[{ color: "var(--primary)", label: "Gross profit (RM)" }, { color: "var(--muted-foreground)", label: "Net sales and what is taken off (RM)" }]} />
+    </div>
   );
 }
 
@@ -199,12 +209,13 @@ export function TargetLine({ data, target, label, onOpen, name }: { data: { labe
   const lo = Math.floor(Math.min(...data.map((d) => d.pct), target) - 3);
   const hi = Math.ceil(Math.max(...data.map((d) => d.pct), target) + 3);
   return (
-    <div role="img" aria-label={label} className="h-[170px] cursor-pointer">
+    <div className="flex flex-col gap-2">
+    <div role="img" aria-label={label} className="h-[196px] cursor-pointer">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 8, right: 6, bottom: 0, left: 0 }} onClick={onOpen}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 8 ? Math.ceil(data.length / 6) - 1 : 0} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={36} domain={[lo, hi]} tickFormatter={(v) => `${v}%`} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 8 ? Math.ceil(data.length / 6) - 1 : 0} height={X_H} label={xTitle("Day")} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={56} label={yTitle(`${name} (% of net sales)`)} domain={[lo, hi]} tickFormatter={(v) => `${v}%`} />
           <ReferenceLine y={target} stroke="var(--muted-foreground)" strokeDasharray="6 5" />
           <Tooltip
             cursor={{ stroke: "var(--muted-foreground)", strokeDasharray: "3 3" }}
@@ -224,6 +235,8 @@ export function TargetLine({ data, target, label, onOpen, name }: { data: { labe
           <Line type="monotone" dataKey="pct" stroke="var(--primary)" strokeWidth={2} dot={false} activeDot={{ r: 4, fill: "var(--primary)", stroke: "var(--card)", strokeWidth: 2 }} isAnimationActive={!reduce} />
         </LineChart>
       </ResponsiveContainer>
+    </div>
+    <Legend items={[{ color: "var(--primary)", shape: "line", label: `${name} (% of net sales)` }, { color: "var(--muted-foreground)", shape: "dash", label: `Target ${target}%` }]} />
     </div>
   );
 }

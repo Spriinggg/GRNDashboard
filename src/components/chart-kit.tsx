@@ -12,6 +12,13 @@ export const signed = (n: number) => `${n < 0 ? "−" : "+"}${formatRm(n)}`;
 export const compact = (n: number) => (n >= 1000 ? `${Math.round(n / 100) / 10}k` : String(Math.round(n)));
 export const qty = (n: number) => (Math.abs(n) >= 100 ? Math.round(n).toLocaleString("en") : String(Math.round(n * 100) / 100));
 
+// Every axis has a title that names what is on it and its unit, for example "Net sales (RM)" (DESIGN.md 6.7). The numbers on the axis may then be bare.
+const axisTitle = { fontSize: 12, fontWeight: 500, fill: "var(--muted-foreground)", textAnchor: "middle" } as const;
+export const xTitle = (text: string) => ({ value: text, position: "insideBottom" as const, offset: 2, style: axisTitle });
+export const yTitle = (text: string, side: "left" | "right" = "left") => ({ value: text, angle: side === "left" ? -90 : 90, position: side === "left" ? ("insideLeft" as const) : ("insideRight" as const), offset: 4, style: axisTitle });
+export const X_H = 48; // height of an x axis with its title under the tick labels
+export const X_H_ONLY = 24; // height of an axis that shows only a title (the value axis of a horizontal bar chart)
+
 // A mark in the legend drawn like the mark in the chart, so the legend and the chart read the same.
 export function Swatch({ kind }: { kind: "short" | "left" | "over" | "danger" | "dot" | "system" | "counted" | "typical" | "short-line" | "over-line" | "dot-danger" | "dot-over" }) {
   if (kind === "dot-danger" || kind === "dot-over") return <i aria-hidden className={cn("inline-block size-3 rounded-full", kind === "dot-danger" ? "bg-danger" : "bg-success")} />;

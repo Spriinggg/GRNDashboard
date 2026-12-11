@@ -3,6 +3,7 @@
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, Pie, PieChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Store } from "@/lib/types";
 import { RM, RM2, datesFor, fmtS, totVar } from "@/lib/calc";
+import { X_H, X_H_ONLY, xTitle, yTitle } from "@/components/chart-kit";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 
 // Charts use var(--primary), var(--border), var(--danger) and var(--muted-foreground) only (DESIGN.md 2.6).
@@ -17,12 +18,12 @@ export function VarianceBars({ rows, onPick }: { rows: BarRow[]; onPick: (key: s
   if (!rows.length) return null;
   const desc = `Variance for ${rows.length} items. Largest shortfall ${rows[0].label} at ${RM2(rows[0].value)}.`;
   return (
-    <div role="img" aria-label={desc} style={{ height: rows.length * 44 + 16 }}>
+    <div role="img" aria-label={desc} style={{ height: rows.length * 44 + 16 + X_H_ONLY }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 56, bottom: 4, left: 0 }} barCategoryGap={10}>
             <CartesianGrid horizontal={false} stroke="var(--border)" />
-            <XAxis type="number" hide domain={[(min: number) => Math.min(min * 1.35, -1), (max: number) => Math.max(max * 1.35, 1)]} />
-            <YAxis type="category" dataKey="label" width={160} tickLine={false} axisLine={false} tick={{ ...axis, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 22 ? v.slice(0, 21) + "…" : v)} />
+            <XAxis type="number" tick={false} tickLine={false} axisLine={false} height={X_H_ONLY} label={xTitle("Variance (RM)")} domain={[(min: number) => Math.min(min * 1.35, -1), (max: number) => Math.max(max * 1.35, 1)]} />
+            <YAxis type="category" dataKey="label" width={180} label={yTitle("Item")} tickLine={false} axisLine={false} tick={{ ...axis, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 22 ? v.slice(0, 21) + "…" : v)} />
             <ReferenceLine x={0} stroke="var(--border)" />
             <Tooltip cursor={{ fill: "var(--muted)" }} formatter={(v) => RM2(Number(v))} labelStyle={{ color: "var(--foreground)" }} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }} />
             <Bar dataKey="value" radius={4} isAnimationActive={!reduce} onClick={(d) => onPick((d as unknown as BarRow).key)} cursor="pointer">
@@ -44,12 +45,12 @@ export function TrendChart({ store, ok }: { store: Store; ok: string }) {
   const pts = ds.map((dt) => ({ label: fmtS(dt), value: Math.round(totVar(store[ok + "|" + dt])) }));
   const worst = pts.reduce((a, b) => (b.value < a.value ? b : a));
   return (
-    <div role="img" aria-label={`Daily food variance for ${pts.length} days. Worst day ${worst.label} at ${RM(worst.value)}.`} className="h-[240px]">
+    <div role="img" aria-label={`Daily food variance for ${pts.length} days. Worst day ${worst.label} at ${RM(worst.value)}.`} className="h-[272px]">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={pts} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval="preserveStartEnd" />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={64} tickFormatter={(v) => RM(Number(v))} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval="preserveStartEnd" height={X_H} label={xTitle("Day")} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={84} label={yTitle("Food variance (RM)")} tickFormatter={(v) => RM(Number(v))} />
           <ReferenceLine y={0} stroke="var(--muted-foreground)" strokeDasharray="6 5" />
           <Tooltip formatter={(v) => RM(Number(v))} labelStyle={{ color: "var(--foreground)" }} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }} />
           <Line
@@ -129,12 +130,12 @@ export function FoodCostBars({ today, wtd }: { today: Pct; wtd?: Pct | null }) {
   const desc = `Actual food cost ${today.actPct.toFixed(1)}% of sales today against an ideal of ${today.idealPct.toFixed(1)}%.`;
   return (
     <>
-      <div role="img" aria-label={desc} className="h-[220px]">
+      <div role="img" aria-label={desc} className="h-[252px]">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 20, right: 12, bottom: 0, left: 0 }} barGap={8}>
             <CartesianGrid vertical={false} stroke="var(--border)" />
-            <XAxis dataKey="name" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-            <YAxis tick={axis} tickLine={false} axisLine={false} width={40} tickFormatter={(v) => `${v}%`} />
+            <XAxis dataKey="name" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle("Period")} />
+            <YAxis tick={axis} tickLine={false} axisLine={false} width={60} label={yTitle("Food cost (% of sales)")} tickFormatter={(v) => `${v}%`} />
             <Tooltip formatter={(v) => `${v}%`} cursor={{ fill: "var(--muted)" }} contentStyle={{ background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 }} />
             <Bar dataKey="actual" name="Actual %" maxBarSize={64} fill="var(--primary)" radius={[4, 4, 0, 0]} isAnimationActive={!reduce}>
               <LabelList dataKey="actual" position="top" formatter={(v) => `${Number(v).toFixed(0)}%`} style={{ fontSize: 12, fontWeight: 600, fill: "var(--foreground)" }} />

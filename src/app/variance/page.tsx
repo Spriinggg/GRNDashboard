@@ -1,5 +1,6 @@
 "use client";
 
+import { Legend } from "@/components/chart-kit";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/data-provider";
@@ -385,6 +386,7 @@ export default function FoodVariance() {
               <p className="text-xs text-muted-foreground">{selI !== null ? `Only ${selIName}. ` : ""}The ten outlets that were short the most. Click one to look at it.</p>
             </div>
             <ShortBars rows={outletRows} hasSelection={selO !== null} onPick={pickO} noun="outlet" label={`Value short by outlet. Largest is ${outletRows[0]?.name ?? "none"}.`} />
+            <Legend items={[{ color: "var(--primary)", label: "Short (RM)" }]} />
           </div>
           <div className="flex min-w-0 flex-col gap-3 p-6 lg:col-span-6">
             <div>
@@ -392,6 +394,7 @@ export default function FoodVariance() {
               <p className="text-xs text-muted-foreground">{selO !== null ? `Only ${selOName}. ` : ""}The items that were short the most, with their running share of all the shortage. These {Math.min(itemRows.length, 12)} make up {topShare}%.</p>
             </div>
             <ShortBars rows={itemRows} hasSelection={selI !== null} onPick={pickI} noun="item" label={`Value short by item. Largest is ${itemRows[0]?.name ?? "none"}.`} />
+            <Legend items={[{ color: "var(--primary)", label: "Short (RM)" }]} />
           </div>
         </section>
       </Card>

@@ -4,10 +4,12 @@ import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, LabelList, Line, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 import { ChannelLogo } from "@/components/channel-parts";
+import { X_H, xTitle, yTitle } from "@/components/chart-kit";
 import { fmtDelta, fmtFull, fmtShort } from "@/components/drill-chart";
 import { FEE_PARTS } from "@/components/fee-breakdown";
 import { RM } from "@/lib/calc";
 import { CHANNELS } from "@/lib/channel-mock";
+import { YEAR } from "@/lib/overview-mock";
 import { BASIS_LABEL, costOf, grossOf, marginOf } from "@/lib/pnl-mock";
 import type { Basis, Pnl, PnlTrendPoint } from "@/lib/pnl-mock";
 import { cn } from "@/lib/utils";
@@ -36,12 +38,12 @@ export function Waterfall({ steps, label }: { steps: WStep[]; label: string }) {
     return { name: s.name, base, value: s.amount, text: (s.kind === "less" ? "−" : "") + rmk(s.amount), fill: s.fill, opacity: s.opacity, amount: s.amount, start, kind: s.kind };
   });
   return (
-    <div role="img" aria-label={label} className="h-[340px]">
+    <div role="img" aria-label={label} className="h-[372px]">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 24, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="name" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={0} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={52} tickFormatter={(v) => rmk(Number(v))} />
+          <XAxis dataKey="name" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={0} height={X_H} label={xTitle("Step")} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle("Amount (RM)")} tickFormatter={(v) => rmk(Number(v))} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
             content={(p) => {
@@ -179,13 +181,13 @@ export function PnlTrend({ data, label }: { data: PnlTrendPoint[]; label: string
   const lo = Math.floor(Math.min(...ms, 100) - 2);
   const hi = Math.ceil(Math.max(...ms, 0) + 2);
   return (
-    <div role="img" aria-label={label} className="h-[320px]">
+    <div role="img" aria-label={label} className="h-[352px]">
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-          <YAxis yAxisId="rm" tick={axis} tickLine={false} axisLine={false} width={52} tickFormatter={(v) => rmk(Number(v))} />
-          <YAxis yAxisId="pct" orientation="right" domain={[lo, hi]} tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => `${v}%`} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle(`Month, ${YEAR}`)} />
+          <YAxis yAxisId="rm" tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle("Gross profit a day (RM)")} tickFormatter={(v) => rmk(Number(v))} />
+          <YAxis yAxisId="pct" orientation="right" domain={[lo, hi]} tick={axis} tickLine={false} axisLine={false} width={64} label={yTitle("Margin (% of net sales)", "right")} tickFormatter={(v) => `${v}%`} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
             content={(p) => {
@@ -214,12 +216,12 @@ export function PnlTrend({ data, label }: { data: PnlTrendPoint[]; label: string
 // What was received on the GRN next to what was used. Where purchases are higher, stock built up on the shelf.
 export function PurchasesVsUsed({ data, label }: { data: PnlTrendPoint[]; label: string }) {
   return (
-    <div role="img" aria-label={label} className="h-[320px]">
+    <div role="img" aria-label={label} className="h-[352px]">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={52} tickFormatter={(v) => rmk(Number(v))} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle(`Month, ${YEAR}`)} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle("Purchases and food used a day (RM)")} tickFormatter={(v) => rmk(Number(v))} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
             content={(p) => {
@@ -252,12 +254,12 @@ export type Dot = { name: string; area: string; sales: number; margin: number; g
 // and to the right are big outlets that keep less of each ringgit. Click a dot to open that outlet.
 export function OutletScatter({ dots, network, onPick, label }: { dots: Dot[]; network: number; onPick: (name: string) => void; label: string }) {
   return (
-    <div role="img" aria-label={label} className="h-[360px]">
+    <div role="img" aria-label={label} className="h-[392px]">
       <ResponsiveContainer width="100%" height="100%">
         <ScatterChart margin={{ top: 12, right: 16, bottom: 8, left: 0 }}>
           <CartesianGrid stroke="var(--border)" />
-          <XAxis type="number" dataKey="sales" name="Net sales" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} tickFormatter={(v) => rmk(Number(v))} domain={["dataMin - 5000", "dataMax + 5000"]} />
-          <YAxis type="number" dataKey="margin" name="Margin" tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => `${Number(v).toFixed(0)}%`} domain={["dataMin - 1", "dataMax + 1"]} />
+          <XAxis type="number" dataKey="sales" name="Net sales" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle("Net sales (RM)")} tickFormatter={(v) => rmk(Number(v))} domain={["dataMin - 5000", "dataMax + 5000"]} />
+          <YAxis type="number" dataKey="margin" name="Margin" tick={axis} tickLine={false} axisLine={false} width={64} label={yTitle("Margin (% of net sales)")} tickFormatter={(v) => `${Number(v).toFixed(0)}%`} domain={["dataMin - 1", "dataMax + 1"]} />
           <ReferenceLine y={network} stroke="var(--muted-foreground)" strokeDasharray="6 5" />
           <Tooltip
             cursor={{ strokeDasharray: "3 3" }}

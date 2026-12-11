@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Legend, axis, box, compact, dm, qty, signed } from "@/components/chart-kit";
+import { Legend, X_H, axis, box, compact, dm, qty, signed, xTitle, yTitle } from "@/components/chart-kit";
 import { useData } from "@/components/data-provider";
 import { toIsoDate } from "@/lib/calc";
 import { median, timeline } from "@/lib/anomaly";
@@ -48,12 +48,12 @@ export function ItemTimeline({ pick }: { pick: FlaggedLine }) {
                   </p>
                 );
               })()}
-              <div role="img" aria-label={`${pick.item} at ${pick.outlet}: system quantity and counted quantity on each counted day around ${formatDate(pick.iso)}.`} className="h-[260px]">
+              <div role="img" aria-label={`${pick.item} at ${pick.outlet}: system quantity and counted quantity on each counted day around ${formatDate(pick.iso)}.`} className="h-[292px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={line.points} margin={{ top: 12, right: 12, bottom: 0, left: 0 }}>
                     <CartesianGrid vertical={false} stroke="var(--border)" />
-                    <XAxis dataKey="iso" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} tickFormatter={dm} />
-                    <YAxis tick={axis} tickLine={false} axisLine={false} width={48} tickFormatter={(v) => compact(Number(v))} />
+                    <XAxis dataKey="iso" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} tickFormatter={dm} height={X_H} label={xTitle("Day counted")} />
+                    <YAxis tick={axis} tickLine={false} axisLine={false} width={68} label={yTitle(line.unit ? `Quantity (${line.unit})` : "Quantity (qty)")} tickFormatter={(v) => compact(Number(v))} />
                     <Tooltip
                       cursor={{ stroke: "var(--border)" }}
                       content={(p) => {
