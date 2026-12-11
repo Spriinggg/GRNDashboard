@@ -1,7 +1,7 @@
 "use client";
 
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
-import { axis, box, compact, formatRm as rm } from "@/components/chart-kit";
+import { axis, box, compact, formatRm as rm, xTitle, yTitle } from "@/components/chart-kit";
 
 export type GroupRow = { key: string; name: string; sub?: string; count: number; short: number; over: number; selected: boolean };
 
@@ -9,7 +9,7 @@ const tip = (r: GroupRow, extra?: string) => (
   <div style={box} className="min-w-48 px-3 py-2.5 shadow-sm">
     <p className="font-semibold">{r.name}</p>
     {r.sub ? <p className="mb-1 text-muted-foreground">{r.sub}</p> : null}
-    <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Counts flagged</span><b className="font-semibold">{r.count}</b></p>
+    <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Counts flagged</span><b className="font-semibold">{r.count} {r.count === 1 ? "count" : "counts"}</b></p>
     <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Short</span><b className="font-semibold">{rm(r.short)}</b></p>
     <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Over</span><b className="font-semibold">{rm(r.over)}</b></p>
     <p className="mt-1.5 text-primary">{extra ?? "Click to look at it"}</p>
@@ -24,7 +24,7 @@ const pickTip = (p: unknown, extra?: string) => {
 // Columns that stand upright, one for each outlet or rule, so the names sit under them and read without turning the head.
 // "split" stacks what was short (red) on what was over (green). "count" is one column for the number of counts. A click on a column
 // narrows the other charts to it; the rest of the columns fade.
-export function Columns({ rows, mode, hasSelection, onPick, label, height = 300 }: { rows: GroupRow[]; mode: "split" | "count"; hasSelection: boolean; onPick: (key: string) => void; label: string; height?: number }) {
+export function Columns({ rows, mode, hasSelection, onPick, label, xLabel = "Outlet", height = 300 }: { rows: GroupRow[]; mode: "split" | "count"; hasSelection: boolean; onPick: (key: string) => void; label: string; xLabel?: string; height?: number }) {
   if (!rows.length) return <p className="py-10 text-center text-sm text-muted-foreground">Nothing to show for these filters.</p>;
   const crowded = rows.length > 5;
   const fade = (r: GroupRow) => (hasSelection && !r.selected ? 0.3 : 0.92);
@@ -41,10 +41,11 @@ export function Columns({ rows, mode, hasSelection, onPick, label, height = 300 
             tick={{ ...axis, fill: "var(--foreground)" }}
             angle={crowded ? -35 : 0}
             textAnchor={crowded ? "end" : "middle"}
-            height={crowded ? 70 : 34}
+            height={(crowded ? 70 : 34) + 22}
+            label={{ ...xTitle(xLabel), offset: -2 }}
             tickFormatter={(v: string) => (v.length > 14 ? `${v.slice(0, 13)}…` : v)}
           />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => compact(Number(v))} allowDecimals={false} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={64} label={yTitle(mode === "split" ? "Value flagged (RM)" : "Counts flagged (count)")} tickFormatter={(v) => compact(Number(v))} allowDecimals={false} />
           <Tooltip cursor={{ fill: "var(--muted)" }} content={(p) => pickTip(p)} />
           {mode === "split" ? (
             <>
@@ -104,8 +105,8 @@ export function ItemDots({ rows, hasSelection, onPick, label, height = 320 }: { 
       <ResponsiveContainer width="100%" height="100%">
         <ScatterChart margin={{ top: 16, right: 24, bottom: 22, left: 0 }}>
           <CartesianGrid stroke="var(--border)" />
-          <XAxis type="number" dataKey="x" name="Times flagged" domain={[0, Math.max(3, maxX + 1)]} allowDecimals={false} tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} label={{ value: "Times flagged", position: "insideBottom", offset: -12, fontSize: 12, fill: "var(--muted-foreground)" }} />
-          <YAxis type="number" dataKey="y" name="Value" scale="log" domain={[Math.max(1, lo), hi]} ticks={ticks} allowDataOverflow tick={axis} tickLine={false} axisLine={false} width={52} tickFormatter={(v) => `RM ${rmTick(Number(v))}`} />
+          <XAxis type="number" dataKey="x" name="Times flagged" domain={[0, Math.max(3, maxX + 1)]} allowDecimals={false} tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} label={{ ...xTitle("Times flagged (count)"), offset: -12 }} />
+          <YAxis type="number" dataKey="y" name="Value" scale="log" domain={[Math.max(1, lo), hi]} ticks={ticks} allowDataOverflow tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle("Value flagged (RM, log scale)")} tickFormatter={(v) => rmTick(Number(v))} />
           <ZAxis range={[90, 90]} />
           <Tooltip cursor={{ strokeDasharray: "3 3" }} content={(p) => pickTip(p)} />
           {draw("var(--danger)", pts.filter((p) => p.short >= p.over))}

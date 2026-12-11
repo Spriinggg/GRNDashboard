@@ -4,7 +4,8 @@ import { ArrowLeft, ChevronRight, MousePointerClick } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChannelLogo } from "@/components/channel-parts";
-import { fmtFull, fmtShort } from "@/components/drill-chart";
+import { X_H, X_H_ONLY, xTitle, yTitle } from "@/components/chart-kit";
+import { fmtFull, fmtShort, fmtTick, metricTitle } from "@/components/drill-chart";
 import { Seg } from "@/components/sales-ui";
 import { Button } from "@/components/ui/button";
 import { CHANNELS, outletChannelDays, outletChannelMonths } from "@/lib/channel-mock";
@@ -20,7 +21,7 @@ type Tab = ChannelKey | "all";
 type Path = { outlet?: string; month?: number };
 
 // Bars split by channel. Outlets are bars going right, months and days are columns. Select a bar to open the next level.
-function StackBars({ data, keys, horizontal, metric, onPick, label }: { data: ChannelSlice[]; keys: Channel[]; horizontal: boolean; metric: Metric; onPick?: (id: string) => void; label: string }) {
+function StackBars({ data, keys, horizontal, metric, onPick, label, nameTitle, valueTitle }: { data: ChannelSlice[]; keys: Channel[]; horizontal: boolean; metric: Metric; onPick?: (id: string) => void; label: string; nameTitle: string; valueTitle: string }) {
   const rows = data.map((d) => ({ id: d.id, name: d.label, sub: d.sub, soft: !!d.soft, total: keys.reduce((s, c) => s + d.vals[c.key], 0), ...d.vals }));
   if (!rows.length) return <p className="py-10 text-center text-sm text-muted-foreground">Nothing to show for this choice.</p>;
   const pick = (d: unknown) => {
@@ -75,12 +76,12 @@ function StackBars({ data, keys, horizontal, metric, onPick, label }: { data: Ch
 
   if (horizontal) {
     return (
-      <div role="img" aria-label={label} style={{ height: rows.length * 34 + 16 }}>
+      <div role="img" aria-label={label} style={{ height: rows.length * 34 + 16 + X_H_ONLY }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={rows} layout="vertical" margin={{ top: 2, right: 96, bottom: 2, left: 0 }} barCategoryGap={8}>
             <CartesianGrid horizontal={false} stroke="var(--border)" />
-            <XAxis type="number" hide domain={[0, "dataMax"]} />
-            <YAxis type="category" dataKey="name" width={150} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 21 ? v.slice(0, 20) + "…" : v)} />
+            <XAxis type="number" tick={false} tickLine={false} axisLine={false} height={X_H_ONLY} label={xTitle(valueTitle)} domain={[0, "dataMax"]} />
+            <YAxis type="category" dataKey="name" width={170} label={yTitle(nameTitle)} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 21 ? v.slice(0, 20) + "…" : v)} />
             {tip}
             {bars}
           </BarChart>
@@ -89,12 +90,12 @@ function StackBars({ data, keys, horizontal, metric, onPick, label }: { data: Ch
     );
   }
   return (
-    <div role="img" aria-label={label} className="h-[340px]">
+    <div role="img" aria-label={label} className="h-[372px]">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={rows} margin={{ top: 24, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="name" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={rows.length > 16 ? 1 : 0} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={52} tickFormatter={(v) => fmtShort(metric, Number(v)).replace("RM ", "")} />
+          <XAxis dataKey="name" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={rows.length > 16 ? 1 : 0} height={X_H} label={xTitle(nameTitle)} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle(valueTitle)} tickFormatter={(v) => fmtTick(metric, Number(v))} />
           {tip}
           {bars}
         </BarChart>
@@ -191,7 +192,7 @@ export function OutletChannelDrill({ rows, channels, metric, measureLabel, perio
         ) : null}
       </div>
 
-      <StackBars data={data} keys={keys} horizontal={level === "outlets"} metric={metric} onPick={level === "days" ? undefined : pick} label={title} />
+      <StackBars data={data} keys={keys} horizontal={level === "outlets"} metric={metric} onPick={level === "days" ? undefined : pick} label={title} nameTitle={level === "outlets" ? "Outlet" : level === "months" ? "Month" : "Day"} valueTitle={metricTitle(metric, measureLabel)} />
       <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
         {keys.map((c) => (
           <span key={c.key} className="flex items-center gap-1.5">

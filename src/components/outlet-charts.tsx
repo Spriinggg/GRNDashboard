@@ -1,7 +1,7 @@
 "use client";
 
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, Pie, PieChart, PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Legend, axis, box, compact, dm, formatRm, type LegendItem } from "@/components/chart-kit";
+import { Legend, X_H, X_H_ONLY, axis, box, compact, dm, formatRm, xTitle, yTitle, type LegendItem } from "@/components/chart-kit";
 import { Card } from "@/components/ui/card";
 import type { Perf } from "@/lib/outlet-perf";
 
@@ -11,7 +11,7 @@ export type OutletBar = { name: string; short: number; crit: boolean };
 
 const PIE = ["var(--danger)", "var(--warning)", "var(--success)", "var(--foreground)", "var(--primary)", "var(--muted-foreground)"];
 const grid = <CartesianGrid vertical={false} stroke="var(--border)" />;
-const xAxis = <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} minTickGap={16} />;
+const xAxis = <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} minTickGap={16} height={X_H} label={xTitle("Day")} />;
 const rmTip = <Tooltip cursor={{ fill: "var(--muted)" }} contentStyle={box} formatter={(v) => formatRm(Number(v))} />;
 
 function Block({ title, hint, legend, empty, className, children }: { title: string; hint: string; legend?: LegendItem[]; empty?: boolean; className: string; children: React.ReactNode }) {
@@ -33,7 +33,7 @@ function Block({ title, hint, legend, empty, className, children }: { title: str
   );
 }
 
-const H = 220;
+const H = 250;
 
 export function OutletCharts({ perf: p, outlets, onPickOutlet }: { perf: Perf; outlets?: OutletBar[]; onPickOutlet?: (name: string) => void }) {
   const counted = p.days.filter((d) => d.counted).length;
@@ -73,7 +73,7 @@ export function OutletCharts({ perf: p, outlets, onPickOutlet }: { perf: Perf; o
                 </defs>
                 {grid}
                 {xAxis}
-                <YAxis tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => compact(Number(v))} />
+                <YAxis tick={axis} tickLine={false} axisLine={false} width={64} label={yTitle("Stock short (RM)")} tickFormatter={(v) => compact(Number(v))} />
                 {rmTip}
                 <Area dataKey="short" name="Short" type="monotone" stroke="var(--danger)" strokeWidth={2} fill="url(#ocShort)" dot={{ r: 2.5, fill: "var(--danger)" }} connectNulls isAnimationActive={false} />
               </AreaChart>
@@ -92,7 +92,7 @@ export function OutletCharts({ perf: p, outlets, onPickOutlet }: { perf: Perf; o
               <ComposedChart data={fcData} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
                 {grid}
                 {xAxis}
-                <YAxis tick={axis} tickLine={false} axisLine={false} width={40} tickFormatter={(v) => `${v}%`} />
+                <YAxis tick={axis} tickLine={false} axisLine={false} width={60} label={yTitle("Food cost (% of sales)")} tickFormatter={(v) => `${v}%`} />
                 <Tooltip contentStyle={box} formatter={(v) => `${Number(v).toFixed(1)}%`} />
                 <Line dataKey="actual" name="Actual" stroke="var(--danger)" strokeWidth={2.5} dot={{ r: 3, strokeWidth: 2, stroke: "var(--card)", fill: "var(--danger)" }} connectNulls isAnimationActive={false} />
                 <Line dataKey="ideal" name="Ideal" stroke="var(--muted-foreground)" strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls isAnimationActive={false} />
@@ -167,12 +167,12 @@ export function OutletCharts({ perf: p, outlets, onPickOutlet }: { perf: Perf; o
 
       <section aria-label="Items and outlets" className="grid lg:grid-cols-12">
         <Block className={`lg:col-span-6 ${sideBorder}`} title="Items most short" hint="The items that lost the most value over these dates." empty={!itemData.length} legend={[{ color: "var(--danger)", label: "Value short (RM)" }]}>
-          <div role="img" aria-label="Items most short" style={{ height: Math.max(160, itemData.length * 30 + 24) }}>
+          <div role="img" aria-label="Items most short" style={{ height: Math.max(160, itemData.length * 30 + 24) + 24 }}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={itemData} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 0 }}>
                 <CartesianGrid horizontal={false} stroke="var(--border)" />
-                <XAxis type="number" tick={axis} tickLine={false} axisLine={false} tickFormatter={(v) => compact(Number(v))} />
-                <YAxis type="category" dataKey="name" tick={axis} tickLine={false} axisLine={false} width={150} />
+                <XAxis type="number" tick={axis} tickLine={false} axisLine={false} height={X_H} label={xTitle("Stock short (RM)")} tickFormatter={(v) => compact(Number(v))} />
+                <YAxis type="category" dataKey="name" tick={axis} tickLine={false} axisLine={false} width={170} label={yTitle("Item")} />
                 {rmTip}
                 <Bar dataKey="value" name="Short" fill="var(--danger)" radius={[0, 4, 4, 0]} maxBarSize={18} isAnimationActive={false} />
               </BarChart>
@@ -187,12 +187,12 @@ export function OutletCharts({ perf: p, outlets, onPickOutlet }: { perf: Perf; o
             empty={!outlets.length}
             legend={[{ color: "var(--danger)", label: "Has a critical item" }, { color: "var(--warning)", label: "Short, nothing critical" }]}
           >
-            <div role="img" aria-label="Short by outlet" style={{ height: Math.max(160, outlets.length * 30 + 24) }}>
+            <div role="img" aria-label="Short by outlet" style={{ height: Math.max(160, outlets.length * 30 + 24) + 24 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={outlets} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 0 }}>
                   <CartesianGrid horizontal={false} stroke="var(--border)" />
-                  <XAxis type="number" tick={axis} tickLine={false} axisLine={false} tickFormatter={(v) => compact(Number(v))} />
-                  <YAxis type="category" dataKey="name" tick={axis} tickLine={false} axisLine={false} width={120} />
+                  <XAxis type="number" tick={axis} tickLine={false} axisLine={false} height={X_H} label={xTitle("Stock short (RM)")} tickFormatter={(v) => compact(Number(v))} />
+                  <YAxis type="category" dataKey="name" tick={axis} tickLine={false} axisLine={false} width={140} label={yTitle("Outlet")} />
                   {rmTip}
                   <Bar dataKey="short" name="Short" radius={[0, 4, 4, 0]} maxBarSize={18} isAnimationActive={false} cursor={onPickOutlet ? "pointer" : undefined} onClick={(d) => onPickOutlet?.((d as unknown as { name: string }).name)}>
                     {outlets.map((r) => (
@@ -222,7 +222,7 @@ export function OutletCharts({ perf: p, outlets, onPickOutlet }: { perf: Perf; o
                   </defs>
                   {grid}
                   {xAxis}
-                  <YAxis tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => compact(Number(v))} />
+                  <YAxis tick={axis} tickLine={false} axisLine={false} width={64} label={yTitle("Net sales and stock used (RM)")} tickFormatter={(v) => compact(Number(v))} />
                   {rmTip}
                   <Area dataKey="sales" name="Net sales" type="monotone" stroke="var(--primary)" strokeWidth={2} fill="url(#ocSales)" connectNulls isAnimationActive={false} />
                   <Line dataKey="used" name="Stock used" type="monotone" stroke="var(--foreground)" strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />

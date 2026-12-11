@@ -8,7 +8,7 @@ import { Calendar } from "@/components/ui/calendar";
 import { useTimeRange } from "@/components/time-range-provider";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { NO_SPAN, dowText, fromIso, formatDate, isOpen, spanText, toIso, type DateSpan, type Dow } from "@/lib/date-span";
-import { FULL_DAY, hourLabel, isFullDay, makeRange, timeText } from "@/lib/time-range";
+import { FULL_DAY, hourLabel, isFullDay, makeRange, timeText, type TimeRange } from "@/lib/time-range";
 import { cn } from "@/lib/utils";
 
 const fmt = (d: Date) => formatDate(toIso(d));
@@ -43,6 +43,9 @@ export function DateRangeFilter({
   marked,
   markedLabel,
   hideTime = false,
+  hours: ownHours,
+  onHoursChange,
+  timeNote,
 }: {
   label: string;
   value: DateSpan;
@@ -61,12 +64,20 @@ export function DateRangeFilter({
   markedLabel?: string;
   /** Leaves out the time-of-day box, for a table that has no hourly figures. */
   hideTime?: boolean;
+  /** A time of day that belongs to this filter alone, for a table whose rows have a time (when a file was uploaded). Without it the filter uses the page-wide time of day. */
+  hours?: TimeRange;
+  onHoursChange?: (range: TimeRange) => void;
+  /** The sentence under the time boxes, for a filter with its own time of day. */
+  timeNote?: string;
 }) {
-  const { range: hours, setRange: setHours } = useTimeRange();
+  const shared = useTimeRange();
+  const own = ownHours !== undefined && onHoursChange !== undefined;
+  const hours = own ? ownHours : shared.range;
+  const setHours = own ? onHoursChange : shared.setRange;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<DateRange | undefined>(undefined);
   const [month, setMonth] = useState<Date>(max);
-  const timeOn = hourly && !isFullDay(hours);
+  const timeOn = (hourly || own) && !isFullDay(hours);
   const on = !isOpen(value) || dow !== "all" || timeOn;
   const presetOn = (p: DatePreset) => p.span.from === value.from && p.span.to === value.to;
   const triggerText = [isOpen(value) ? (dow === "all" ? "Any" : "Any date") : spanText(value), dow !== "all" ? dowText(dow) : "", timeOn ? timeText(hours) : ""].filter(Boolean).join(" · ");
@@ -178,7 +189,7 @@ export function DateRangeFilter({
             </Button>
           </div>
           <p className="text-xs text-muted-foreground">
-            {hourly ? "Applies to the figures for each hour on this page." : "The figures on this page are daily, so the time of day does not change them here. Pages with hourly figures use it."}
+            {timeNote ?? (hourly ? "Applies to the figures for each hour on this page." : "The figures on this page are daily, so the time of day does not change them here. Pages with hourly figures use it.")}
           </p>
         </fieldset>
         )}

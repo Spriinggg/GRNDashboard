@@ -10,3 +10,6 @@ next-env.d.ts
 .DS_Store
 npm-debug.log*
 .vercel
+
+# Item sales reference data (real sales figures). Anything in public/ is served to everyone, so it never goes here or into git.
+/public/data/

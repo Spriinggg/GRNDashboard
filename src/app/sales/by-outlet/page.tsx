@@ -5,7 +5,7 @@ import { SHOW_SAMPLE } from "@/lib/flags";
 import { ArrowLeft, ChevronRight, MousePointerClick } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { DerivationExplorer } from "@/components/derivation-explorer";
-import { DrillChart, fmtDelta, fmtFull } from "@/components/drill-chart";
+import { DrillChart, fmtDelta, fmtFull, metricTitle } from "@/components/drill-chart";
 import { LoadingDays } from "@/components/loading-days";
 import { PageHeader } from "@/components/page-header";
 import { LINE_LEAD, LINE_REST, TrendLines } from "@/components/sales-charts";
@@ -459,7 +459,7 @@ function SalesByOutlet() {
               No Grab, Shopee or FoodPanda order with a time of day is saved for this day. A Grab, Shopee or FoodPanda file uploaded before hours were kept has none, so upload it again. Walk-in and App sales have no time in their files, so they are never shown by hour.
             </p>
           ) : (
-            <DrillChart rows={rows} horizontal={false} metric={metric} avg={total / n} compare={compare} label={title} onPick={canDrill ? pick : undefined} />
+            <DrillChart rows={rows} horizontal={false} metric={metric} avg={total / n} compare={compare} label={title} onPick={canDrill ? pick : undefined} nameTitle={NOUN[level][0].toUpperCase() + NOUN[level].slice(1)} valueTitle={metricTitle(metric, what)} />
           )}
           {legend ? (
             <p className="flex gap-4 text-xs text-muted-foreground">

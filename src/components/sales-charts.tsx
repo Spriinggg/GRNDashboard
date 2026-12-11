@@ -2,15 +2,19 @@
 
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChannelLogo } from "@/components/channel-parts";
-import { fmtFull, fmtShort } from "@/components/drill-chart";
+import { X_H, xTitle, yTitle } from "@/components/chart-kit";
+import { fmtFull, fmtTick } from "@/components/drill-chart";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import type { ChannelKey, ChannelTrendPoint } from "@/lib/channel-mock";
 import { CHANNELS } from "@/lib/channel-mock";
+import { YEAR } from "@/lib/overview-mock";
 import type { Metric, TrendPoint } from "@/lib/overview-mock";
 
 const axis = { fontSize: 12, fill: "var(--muted-foreground)" } as const;
 const box = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 } as const;
-const yTick = (m: Metric) => (v: number) => fmtShort(m, Number(v)).replace("RM ", "");
+const yTick = (m: Metric) => (v: number) => fmtTick(m, Number(v));
+// What the vertical axis shows, with its unit: ringgit for sales, a quantity for pizzas.
+const perDay = (m: Metric) => (m === "sales" ? "Net sales a day (RM)" : "Pizzas sold a day (qty)");
 
 // Ten lines in ten colours is hard on the eye, so the Top 10 uses two: the leader and the outlet being pointed at are
 // brand red, the rest are grey. The names are in the tooltip and in the list beside the chart.
@@ -22,12 +26,12 @@ export function TrendLines({ data, keys, mode, hot, metric, label }: { data: Tre
   const reduce = useReducedMotion();
   const lines = mode === "total" ? [{ key: "total", color: "var(--primary)" }] : keys;
   return (
-    <div role="img" aria-label={label} className="h-[340px] lg:h-[430px]">
+    <div role="img" aria-label={label} className="h-[372px] lg:h-[462px]">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={52} tickFormatter={yTick(metric)} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle(`Month, ${YEAR}`)} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle(perDay(metric))} tickFormatter={yTick(metric)} />
           <Tooltip
             content={(p) => {
               const { active, payload, label: l } = p as unknown as { active?: boolean; payload?: { dataKey: string; value: number; color: string }[]; label?: string };
@@ -71,12 +75,12 @@ export function ChannelStack({ data, keys, focus, metric, label, unit, onPick }:
     if (onPick && id) onPick(id);
   };
   return (
-    <div role="img" aria-label={label} className="h-[320px]">
+    <div role="img" aria-label={label} className="h-[352px]">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 16 ? 1 : 0} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={52} tickFormatter={yTick(metric)} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 16 ? 1 : 0} height={X_H} label={xTitle(onPick ? `Month, ${YEAR}` : "Day")} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle(perDay(metric))} tickFormatter={yTick(metric)} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
             content={(p) => {

@@ -1,21 +1,26 @@
 "use client";
 
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { X_H, X_H_ONLY, xTitle, yTitle } from "@/components/chart-kit";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import type { Metric, Row } from "@/lib/overview-mock";
 
 const axis = { fontSize: 12, fill: "var(--muted-foreground)" } as const;
 const box = { background: "var(--card)", border: "1px solid var(--border)", borderRadius: 8, fontSize: 12 } as const;
 
-export const fmtFull = (m: Metric, v: number) => (m === "sales" ? "RM " : "") + Math.round(v).toLocaleString("en");
-export const fmtShort = (m: Metric, v: number) => (m === "sales" ? "RM " : "") + (Math.abs(v) >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k" : String(Math.round(v)));
+// A figure always carries its unit: ringgit for sales and pizzas for the pizza count (DESIGN.md 6.7).
+export const fmtFull = (m: Metric, v: number) => (m === "sales" ? "RM " : "") + Math.round(v).toLocaleString("en") + (m === "sales" ? "" : Math.round(v) === 1 ? " pizza" : " pizzas");
+export const fmtShort = (m: Metric, v: number) => (m === "sales" ? "RM " : "") + (Math.abs(v) >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + "k" : String(Math.round(v))) + (m === "sales" ? "" : " pizzas");
+// The number on an axis may be bare because the axis title gives the unit.
+export const fmtTick = (m: Metric, v: number) => fmtShort(m, v).replace("RM ", "").replace(" pizzas", "");
+export const metricTitle = (m: Metric, what: string) => `${what} (${m === "sales" ? "RM" : "qty"})`;
 export const fmtDelta = (d: number) => `${d >= 0 ? "+" : "−"}${Math.abs(d * 100).toFixed(1)}%`;
 
 type Datum = Row & { id: string; name: string };
 
 // One chart for every level. Outlets are ranked bars going right; months, days and hours are columns in time order.
 // Select a bar to open the next level down. At the last level the bars are not clickable.
-export function DrillChart({ rows, horizontal, metric, avg, compare, label, onPick }: { rows: Row[]; horizontal: boolean; metric: Metric; avg?: number; compare: string; label: string; onPick?: (key: string) => void }) {
+export function DrillChart({ rows, horizontal, metric, avg, compare, label, onPick, nameTitle, valueTitle }: { rows: Row[]; horizontal: boolean; metric: Metric; avg?: number; compare: string; label: string; onPick?: (key: string) => void; nameTitle: string; valueTitle: string }) {
   const reduce = useReducedMotion();
   if (!rows.length) return <p className="py-10 text-center text-sm text-muted-foreground">Nothing to show for this selection.</p>;
   const data: Datum[] = rows.map((r) => ({ ...r, id: r.key, name: r.label }));
@@ -56,12 +61,12 @@ export function DrillChart({ rows, horizontal, metric, avg, compare, label, onPi
 
   if (horizontal) {
     return (
-      <div role="img" aria-label={desc} style={{ height: rows.length * 34 + 16 }}>
+      <div role="img" aria-label={desc} style={{ height: rows.length * 34 + 16 + X_H_ONLY }}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} layout="vertical" margin={{ top: 2, right: 104, bottom: 2, left: 0 }} barCategoryGap={6}>
             <CartesianGrid horizontal={false} stroke="var(--border)" />
-            <XAxis type="number" hide domain={[0, "dataMax"]} />
-            <YAxis type="category" dataKey="name" width={132} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 18 ? v.slice(0, 17) + "…" : v)} />
+            <XAxis type="number" tick={false} tickLine={false} axisLine={false} height={X_H_ONLY} label={xTitle(valueTitle)} domain={[0, "dataMax"]} />
+            <YAxis type="category" dataKey="name" width={152} label={yTitle(nameTitle)} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 18 ? v.slice(0, 17) + "…" : v)} />
             {tip}
             <Bar dataKey="value" radius={4} isAnimationActive={!reduce} onClick={pick} cursor={onPick ? "pointer" : "default"}>
               {cells}
@@ -75,12 +80,12 @@ export function DrillChart({ rows, horizontal, metric, avg, compare, label, onPi
 
   const dense = rows.length > 16;
   return (
-    <div role="img" aria-label={desc} className="h-[320px]">
+    <div role="img" aria-label={desc} className="h-[352px]">
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 22, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="name" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={0} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={56} tickFormatter={(v) => fmtShort(metric, Number(v)).replace("RM ", "")} />
+          <XAxis dataKey="name" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={0} height={X_H} label={xTitle(nameTitle)} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={76} label={yTitle(valueTitle)} tickFormatter={(v) => fmtTick(metric, Number(v))} />
           {avg ? <ReferenceLine y={avg} stroke="var(--muted-foreground)" strokeDasharray="6 5" label={{ value: `avg ${fmtShort(metric, avg)}`, position: "insideTopRight", fill: "var(--muted-foreground)", fontSize: 11 }} /> : null}
           {tip}
           <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={56} isAnimationActive={!reduce} onClick={pick} cursor={onPick ? "pointer" : "default"}>

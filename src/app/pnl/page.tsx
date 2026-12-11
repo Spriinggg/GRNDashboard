@@ -1,4 +1,5 @@
 "use client";
+import { Legend } from "@/components/chart-kit";
 import { withSalesVersion } from "@/components/with-sales-version";
 
 import { SHOW_SAMPLE } from "@/lib/flags";
@@ -256,6 +257,7 @@ function ProfitAndLoss() {
                     { name: "Net revenue after fees", amount: p.sales - p.fees.total, kind: "end", fill: "var(--foreground)", opacity: 0.75 },
                   ]}
             />
+            <Legend items={[{ color: "var(--muted-foreground)", label: "Net sales (RM)" }, { color: "var(--primary)", label: "Taken off: fees and cost of food (RM)" }, { color: "var(--foreground)", label: "What is left (RM)" }]} />
           </div>
         </section>
       </Card>

@@ -6,7 +6,7 @@ import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis
 import { ItemTimeline } from "@/components/item-timeline";
 import { Button } from "@/components/ui/button";
 import type { DayBar, FlaggedLine } from "@/lib/anomaly";
-import { Legend, axis, box, compact, dm, formatRm as rm, signed } from "@/components/chart-kit";
+import { Legend, X_H, X_H_ONLY, axis, box, compact, dm, formatRm as rm, signed, xTitle, yTitle } from "@/components/chart-kit";
 import { formatDate } from "@/lib/date-span";
 import { cn } from "@/lib/utils";
 
@@ -84,7 +84,7 @@ export function AnomalyExplorer({ bars, lines, periodLabel }: { bars: DayBar[]; 
 
       {!day ? (
         <>
-          <div role="img" aria-label={`Short each day, with the flagged counts drawn hatched on top. ${bars.filter((b) => b.lines).length} days have counts left out.`} className="h-[280px]">
+          <div role="img" aria-label={`Short each day, with the flagged counts drawn hatched on top. ${bars.filter((b) => b.lines).length} days have counts left out.`} className="h-[310px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={bars} margin={{ top: 8, right: 4, bottom: 0, left: 0 }} barCategoryGap="22%">
                 <defs>
@@ -94,8 +94,8 @@ export function AnomalyExplorer({ bars, lines, periodLabel }: { bars: DayBar[]; 
                   </pattern>
                 </defs>
                 <CartesianGrid vertical={false} stroke="var(--border)" />
-                <XAxis dataKey="iso" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} tickFormatter={dm} interval={bars.length > 12 ? Math.ceil(bars.length / 8) - 1 : 0} />
-                <YAxis tick={axis} tickLine={false} axisLine={false} width={44} tickFormatter={(v) => compact(Number(v))} />
+                <XAxis dataKey="iso" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} tickFormatter={dm} interval={bars.length > 12 ? Math.ceil(bars.length / 8) - 1 : 0} height={X_H} label={xTitle("Day")} />
+                <YAxis tick={axis} tickLine={false} axisLine={false} width={64} label={yTitle("Short (RM)")} tickFormatter={(v) => compact(Number(v))} />
                 <Tooltip
                   cursor={{ fill: "var(--muted)" }}
                   content={(p) => {
@@ -141,12 +141,12 @@ export function AnomalyExplorer({ bars, lines, periodLabel }: { bars: DayBar[]; 
         </>
       ) : !pick ? (
         <>
-          <div role="img" aria-label={`The ${dayLines.length} flagged counts on ${formatDate(day)}, largest first.`} style={{ height: dayLines.length * 40 + 16 }}>
+          <div role="img" aria-label={`The ${dayLines.length} flagged counts on ${formatDate(day)}, largest first.`} style={{ height: dayLines.length * 40 + 16 + X_H_ONLY }}>
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={dayLines.map((l) => ({ ...l, size: Math.abs(l.rm) }))} layout="vertical" margin={{ top: 2, right: 84, bottom: 2, left: 0 }} barCategoryGap={10}>
                 <CartesianGrid horizontal={false} stroke="var(--border)" />
-                <XAxis type="number" hide domain={[0, "dataMax"]} />
-                <YAxis type="category" dataKey="item" width={170} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 26 ? v.slice(0, 25) + "…" : v)} />
+                <XAxis type="number" tick={false} tickLine={false} axisLine={false} height={X_H_ONLY} label={xTitle("Flagged value (RM)")} domain={[0, "dataMax"]} />
+                <YAxis type="category" dataKey="item" width={190} label={yTitle("Item")} tickLine={false} axisLine={false} interval={0} tick={{ ...axis, fill: "var(--foreground)" }} tickFormatter={(v: string) => (v.length > 26 ? v.slice(0, 25) + "…" : v)} />
                 <Tooltip
                   cursor={{ fill: "var(--muted)" }}
                   content={(p) => {
