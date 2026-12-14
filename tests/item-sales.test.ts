@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ITEM_CHANNELS, mergeItemSales } from "../src/lib/item-sales.ts";
+import { ITEM_CHANNELS, basketsFromRpc, itemSalesFromRpc, mergeItemSales } from "../src/lib/item-sales.ts";
 import type { ItemSalesData } from "../src/lib/item-sales.ts";
 
 const file = (months: string[], items: ItemSalesData["items"], outlets = 10): ItemSalesData => ({ generated: "2026-12-11", source: "test", months, outlets, items });
@@ -40,6 +40,22 @@ test("an item only one channel sells stays in the result", () => {
   assert.equal(m.items.length, 2);
 });
 
-test("only the POS channel has a file until another parser is built", () => {
-  assert.deepEqual(ITEM_CHANNELS.filter((c) => c.file).map((c) => c.key), ["pos"]);
+test("only the POS channel has a platform until another parser is built", () => {
+  assert.deepEqual(ITEM_CHANNELS.filter((c) => c.platform).map((c) => c.key), ["pos"]);
+});
+
+test("the answer of item_sales_page is turned into the data of the page", () => {
+  const d = itemSalesFromRpc({ months: ["2026-01"], outlets: 43, items: [{ name: "Pepsi (Regular)", category: "Drinks", u: [3], n: [8.25], o: [1] }] }, "test", "2026-12-14");
+  assert.equal(d.outlets, 43);
+  assert.equal(d.items[0].sku, "");
+  assert.equal(d.items[0].size, "");
+  assert.deepEqual(itemSalesFromRpc(null, "test", "2026-12-14").items, []);
+});
+
+test("the answer of item_baskets_page is turned into the basket data, and an empty answer is no data", () => {
+  const b = basketsFromRpc({ generated: "2026-12-14", bills: "100", months: ["2026-01"], billsByMonth: [100], itemsPerBill: [2.7], valuePerBill: [40], items: { A: { b: 50, i: 3, v: 30, p: [["B", 20, 1.2]] } } });
+  assert.equal(b?.bills, 100);
+  assert.deepEqual(b?.items.A.p, [["B", 20, 1.2]]);
+  assert.equal(basketsFromRpc({ months: [], items: {} }), null);
+  assert.equal(basketsFromRpc(null), null);
 });
