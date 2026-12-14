@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { DateSpan } from "@/lib/date-span";
+import { supabase } from "@/lib/supabase";
 
 // Item sales from the Zeoniq receipt reports, added up for the whole chain: one row for each item, with a figure for each month.
 // The file is public/data/item-sales.json (built by a script from the receipt reports, see its `source` field). It is small, so it is read
@@ -40,21 +41,27 @@ export const rmShort = (n: number) => `RM ${short(n)}`;
 // 1.2m, 340k, 950: for axes and tight spaces.
 export const short = (n: number) => (n >= 1e6 ? `${Math.round(n / 1e4) / 100}m` : n >= 1e3 ? `${Math.round(n / 100) / 10}k` : String(Math.round(n)));
 
-// The channels an item can be sold through. Each channel has its own file of the same shape (ItemSalesData), so a new channel adds a file and
-// never changes the shape. `file` is null while that channel's item parser is not built: nothing is fetched for it and the page says "not loaded".
-// To switch a channel on, build its file and put the path here.
-// Item sales has no real data yet (the item parser and its tables are planned in ITEM_SALES_PLAN.md). While this is false the page ships empty with a
-// "Not implemented yet" notice, and nothing is fetched. Set it to true only when the page reads real data (Gate 4 of the plan).
-export const ITEM_SALES_READY = false;
+// The channels an item can be sold through. Every channel is a `platform` of the same tables (item_sales_month, read by item_sales_page), so a new
+// channel adds rows and never changes the shape. `platform` is null while that channel's item parser is not built: nothing is read for it and the page
+// says "not loaded". To switch a channel on, build its parser (it saves under its platform) and put the platform here.
+// The page reads Supabase (supabase/migrations/20261214_create_item_sales.sql). Without Supabase (no .env) there is nothing to read: the page ships
+// empty with a notice and nothing is fetched.
+export const ITEM_SALES_READY = !!supabase;
 
 export type ItemChannel = "pos" | "app" | "grab" | "shopee" | "panda";
-export const ITEM_CHANNELS: { key: ItemChannel; label: string; file: string | null }[] = [
-  { key: "pos", label: "POS (Zeoniq)", file: "/data/item-sales.json" },
-  { key: "app", label: "US Pizza App", file: null },
-  { key: "grab", label: "GrabFood", file: null },
-  { key: "shopee", label: "ShopeeFood", file: null },
-  { key: "panda", label: "foodpanda", file: null },
+export const ITEM_CHANNELS: { key: ItemChannel; label: string; platform: string | null }[] = [
+  { key: "pos", label: "POS (Zeoniq)", platform: "pos" },
+  { key: "app", label: "US Pizza App", platform: null },
+  { key: "grab", label: "GrabFood", platform: null },
+  { key: "shopee", label: "ShopeeFood", platform: null },
+  { key: "panda", label: "foodpanda", platform: null },
 ];
+
+/** What item_sales_page returns, as the page uses it. `source` says where the figures come from. */
+export function itemSalesFromRpc(json: unknown, source: string, generated = new Date().toISOString().slice(0, 10)): ItemSalesData {
+  const j = (json ?? {}) as { months?: string[]; outlets?: number; items?: ItemRow[] };
+  return { generated, source, months: j.months ?? [], outlets: j.outlets ?? 0, items: (j.items ?? []).map((it) => ({ ...it, sku: it.sku ?? "", size: it.size ?? "" })) };
+}
 
 // Adds the channels together: the same item (SKU and name) is summed month by month, and the months of every file are lined up by name.
 // Outlets are not additive across channels (the same outlet sells through several), so the figure kept is the largest one.
@@ -80,23 +87,25 @@ export function mergeItemSales(list: ItemSalesData[]): ItemSalesData {
   return { generated: list.map((d) => d.generated).sort().at(-1) ?? "", source: list.map((d) => d.source).join("; "), sample: list.some((d) => d.sample) || undefined, months, outlets: Math.max(...list.map((d) => d.outlets)), items: [...rows.values()] };
 }
 
-// Loads the file of every channel that has one. A channel that fails to load is left out and reported in `error`; the POS file is the one the page cannot do without.
+// Reads every channel that has a platform. A channel that fails to load is left out and reported in `error`; the POS channel is the one the page cannot do without.
 export function useItemSales() {
   const [state, setState] = useState<{ byChannel: Partial<Record<ItemChannel, ItemSalesData>>; error: string | null; ready: boolean }>({ byChannel: {}, error: null, ready: false });
   useEffect(() => {
-    if (!ITEM_SALES_READY) {
+    if (!ITEM_SALES_READY || !supabase) {
       setState({ byChannel: {}, error: null, ready: true });
       return;
     }
     let live = true;
+    const db = supabase;
     Promise.all(
-      ITEM_CHANNELS.filter((c) => c.file).map((c) =>
-        fetch(c.file!)
-          .then((r) => (r.ok ? (r.json() as Promise<ItemSalesData>) : Promise.reject(new Error(`${c.label}: HTTP ${r.status}`))))
-          .then((data) => [c.key, data] as const),
-      ),
+      ITEM_CHANNELS.filter((c) => c.platform).map(async (c) => {
+        const { data, error } = await db.rpc("item_sales_page", { p_platforms: [c.platform] });
+        if (error) throw new Error(`${c.label}: ${error.message}`);
+        const d = itemSalesFromRpc(data, c.key === "pos" ? "the Zeoniq receipts of the 46 HQ outlets" : c.label);
+        return [c.key, d] as const;
+      }),
     )
-      .then((pairs) => live && setState({ byChannel: Object.fromEntries(pairs), error: null, ready: true }))
+      .then((pairs) => live && setState({ byChannel: Object.fromEntries(pairs.filter(([, d]) => d.items.length)), error: null, ready: true }))
       .catch((e: Error) => live && setState({ byChannel: {}, error: e.message, ready: true }));
     return () => {
       live = false;
@@ -128,7 +137,7 @@ export function spanToRange(span: DateSpan, months: string[]): [number, number] 
   return a <= b ? [a, b] : [0, last];
 }
 
-// What is on the same bill, from the receipt reports (bills, not items). Built by a script next to item-sales.json.
+// What is on the same bill, from the receipt reports (bills, not items). Read from Supabase by item_baskets_page.
 export type BasketData = {
   generated: string;
   bills: number; // bills counted
@@ -139,15 +148,23 @@ export type BasketData = {
   items: Record<string, { b: number; i: number; v: number; p: [string, number, number][] }>; // by item name: bills, items per bill with it, RM per bill with it, partners [name, bills together, lift]
 };
 
+/** What item_baskets_page returns, as the page uses it (the same shape as the old item-baskets.json). */
+export function basketsFromRpc(json: unknown): BasketData | null {
+  const j = json as Partial<BasketData> | null;
+  if (!j || !Array.isArray(j.months) || !j.months.length || !j.items || !Object.keys(j.items).length) return null;
+  return { generated: j.generated ?? "", bills: Number(j.bills ?? 0), months: j.months, billsByMonth: (j.billsByMonth ?? []).map(Number), itemsPerBill: (j.itemsPerBill ?? []).map(Number), valuePerBill: (j.valuePerBill ?? []).map(Number), items: j.items };
+}
+
 export function useBaskets() {
   const [data, setData] = useState<BasketData | null>(null);
   useEffect(() => {
-    if (!ITEM_SALES_READY) return;
+    if (!ITEM_SALES_READY || !supabase) return;
     let live = true;
-    fetch("/data/item-baskets.json")
-      .then((r) => (r.ok ? (r.json() as Promise<BasketData>) : Promise.reject(new Error(`HTTP ${r.status}`))))
-      .then((d) => live && setData(d))
-      .catch(() => live && setData(null));
+    supabase.rpc("item_baskets_page").then(({ data: d, error }) => {
+      if (!live) return;
+      if (error) console.error("item baskets", error);
+      setData(error ? null : basketsFromRpc(d));
+    });
     return () => {
       live = false;
     };

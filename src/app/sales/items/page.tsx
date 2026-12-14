@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ChevronRight, Info } from "lucide-react";
+import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, ChevronRight, Gift, Info, Layers, Receipt, Scale, Store } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ChannelLogo } from "@/components/channel-parts";
 import { BasketTrend, CAT_METRICS, CATEGORY_COLORS, CategoryStack, Change, ItemMonths, Likely, PartnerList, PartnerScatter, TopItems, type CatMetric, type Measure, type PartnerSort } from "@/components/item-sales-charts";
-import { DateRangeFilter, type DatePreset } from "@/components/date-range-filter";
+import { DateRangeFilter } from "@/components/date-range-filter";
+import type { Preset } from "@/components/dashboard-parts";
 import { FilterSearchSelect, FilterSelect, type SelectOption } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
 import { PageHeader } from "@/components/page-header";
@@ -15,7 +16,8 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useTableView } from "@/hooks/use-table-view";
-import { NO_SPAN, fromIso, isOpen, type DateSpan } from "@/lib/date-span";
+import { NO_SPAN, fromIso, isOpen, spanText, type DateSpan } from "@/lib/date-span";
+import { todayIso } from "@/lib/today";
 import { CHANNELS } from "@/lib/channel-mock";
 import { ITEM_CHANNELS, ITEM_SALES_READY, groupOf, mergeItemSales, monthEnd, monthLong, monthShort, monthStart, rm, short, qty, rmShort, rmu, spanToRange, sum, units, useBaskets, useItemSales } from "@/lib/item-sales";
 import type { ItemChannel, ItemRow, ItemSalesData } from "@/lib/item-sales";
@@ -50,8 +52,8 @@ function ChannelFilter({ value, onChange, loaded }: { value: ChannelChoice; onCh
   return <FilterSelect boxed label="Channel" value={value} onChange={onChange} options={options} />;
 }
 
-// The page as it ships while there is no data (ITEM_SALES_READY is false): the notice, and every section as an empty card with its name, so the layout is
-// visible and nothing on it can be mistaken for a figure.
+// The page when Supabase is not connected (ITEM_SALES_READY is false, for example npm run dev with no .env): the notice, and every section as an empty card
+// with its name, so the layout is visible and nothing on it can be mistaken for a figure.
 function NotImplemented() {
   const sections = [
     { title: "Ranked items", text: "The best and weakest sellers of a category, by net sales or units." },
@@ -64,8 +66,8 @@ function NotImplemented() {
       <div role="status" className="flex items-start gap-3 rounded-xl border border-warning/50 bg-warning-soft p-4">
         <Info aria-hidden className="mt-0.5 size-5 shrink-0" />
         <div>
-          <p className="font-semibold">Not implemented yet</p>
-          <p className="text-sm">There are no figures on this page yet. It will show item sales once the item parser on Upload data is built and the files are uploaded.</p>
+          <p className="font-semibold">Supabase is not connected</p>
+          <p className="text-sm">Item sales are read from the receipts saved in Supabase, which is not connected here, so there are no figures on this page.</p>
         </div>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
@@ -100,7 +102,7 @@ export default function ItemSalesPage() {
         title="Item sales"
         subtitle={
           <>
-            {ITEM_SALES_READY ? `What sold, item by item, for the whole chain: net sales and units for each month, from ${source}.` : "What sold, item by item, for the whole chain. Not built yet."}
+            {ITEM_SALES_READY ? `What sold, item by item, in the 46 HQ outlets: net sales and units for each month, from ${source}.` : "What sold, item by item, in the 46 HQ outlets. Supabase is not connected."}
             {data?.sample ? <span className="ml-2 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-foreground">Sample data</span> : null}
           </>
         }
@@ -109,8 +111,8 @@ export default function ItemSalesPage() {
         <NotImplemented />
       ) : error ? (
         <Card className="p-6">
-          <p className="font-semibold">The item sales file could not be read</p>
-          <p className="text-sm text-muted-foreground">{error}. Check that public/data/item-sales.json exists.</p>
+          <p className="font-semibold">The item sales could not be read</p>
+          <p className="text-sm text-muted-foreground">{error}. Check that you are signed in and that the item sales tables exist in Supabase.</p>
         </Card>
       ) : !ready ? (
         <div className="flex flex-col gap-5" aria-busy="true" aria-label="Loading item sales">
@@ -137,10 +139,57 @@ export default function ItemSalesPage() {
   );
 }
 
+// How to read the figures, under the table of all items. Plain words, one short idea for each icon, no figures that change with the data.
+const READ_NOTES: { icon: typeof Receipt; title: string; text: string }[] = [
+  { icon: Receipt, title: "Net sales", text: "What customers paid for the item, after discounts and before SST and service charge." },
+  { icon: Scale, title: "A little lower than Zeoniq sales", text: "Zeoniq counts every line on a bill. This page leaves out takeaway packaging (about 3% of net sales) and a few names that are not menu items, such as tumblers and delivery fees. Add them back and the totals match to the sen." },
+  { icon: Gift, title: "Units but RM 0", text: "The item came inside a combo or a deal, or it was free. The price is on the combo line, so the combo carries the ringgit and the item carries the units. Sugar choices such as Less sugar show as RM 0 too." },
+  { icon: Store, title: "46 HQ outlets only", text: "Outlets outside the 46 HQ outlets, the Singapore outlets and Manhattan Fish Market are not counted here." },
+  { icon: Layers, title: "One row for each dish", text: "The till can spell one dish in several ways. The spellings are joined, so a dish and its size show as one row." },
+  { icon: CalendarDays, title: "Monthly figures", text: "The figures are for whole months. If you pick a date range, any month it touches is counted in full." },
+];
+
+function HowToRead({ first, last }: { first: string; last: string }) {
+  return (
+    <Card aria-labelledby="how-to-read" className="gap-5 p-6 shadow-sm">
+      <div className="flex items-start gap-3">
+        <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground">
+          <BookOpen className="size-4.5" />
+        </span>
+        <div>
+          <h2 id="how-to-read" className="text-base font-semibold">
+            How to read these figures
+          </h2>
+          <p className="text-xs text-muted-foreground">From the Zeoniq receipts of the 46 HQ outlets, {monthLong(first)} to {monthLong(last)}.</p>
+        </div>
+      </div>
+      <ul className="grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
+        {READ_NOTES.map((n) => (
+          <li key={n.title} className="flex gap-3">
+            <span aria-hidden className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+              <n.icon className="size-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold">{n.title}</p>
+              <p className="mt-0.5 text-sm leading-relaxed text-muted-foreground">{n.text}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
 function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { months: string[]; items: ItemRow[]; outlets: number; channel: ChannelChoice; onChannel: (c: ChannelChoice) => void; loaded: ItemChannel[] }) {
   const last = months.length - 1;
   // Dates are picked on a calendar, but the figures are monthly, so the dates snap to whole months.
-  const [span, setSpan] = useState<DateSpan>(NO_SPAN);
+  // The page opens on the current month, as the other sales pages open on today. The data is saved month by month, so when the current month has
+  // no receipts yet (a new month) it opens on the newest month that has, and "Clear" goes back to it.
+  const currentMonth = todayIso().slice(0, 7);
+  const openMonth = months.includes(currentMonth) ? currentMonth : months[last];
+  const defaultSpan = useMemo<DateSpan>(() => ({ from: monthStart(openMonth), to: monthEnd(openMonth) }), [openMonth]);
+  const [span, setSpan] = useState<DateSpan>(defaultSpan);
+  const isDefault = span.from === defaultSpan.from && span.to === defaultSpan.to;
   const [from, to] = useMemo(() => spanToRange(span, months), [span, months]);
   const [measure, setMeasure] = useState<Measure>("net");
   const [q, setQ] = useState("");
@@ -338,25 +387,26 @@ function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { mon
   // The ranking number follows the default order (biggest first), not the page.
   const rank = useMemo(() => new Map([...tableRows].sort((a, b) => b.net - a.net).map((r, i) => [r.it.sku + r.it.name, i + 1])), [tableRows]);
 
-  const label = (a: number, b: number) => (a === b ? monthLong(months[a]) : `${monthLong(months[a])} to ${monthLong(months[b])}`);
+  // Written as dates, the same way as every other date filter (the figures are monthly, so a month runs from its first to its last day).
+  const label = (a: number, b: number) => spanText({ from: monthStart(months[a]), to: monthEnd(months[b]) });
   const rangeLabel = label(from, to);
   const tLabel = label(tFrom, tTo);
 
-  // Quick choices for the calendars, written as dates because the picker is a calendar.
-  const presets = useMemo<DatePreset[]>(() => {
-    const mk = (key: string, text: string, a: number, b: number): DatePreset => ({ key, label: text, span: { from: monthStart(months[a]), to: monthEnd(months[b]) } });
-    const p: DatePreset[] = [{ key: "all", label: "All", span: NO_SPAN }, mk("last", `Last month (${monthShort(months[last])})`, last, last)];
-    if (last >= 2) p.push(mk("l3", "Last 3 months", last - 2, last));
-    const jun = months.indexOf("2026-06");
-    if (jun >= 0 && jun < last) {
-      p.push(mk("h1", "Jan to Jun", 0, jun));
-      p.push(mk("h2", `Jul to ${monthShort(months[last])}`, jun + 1, last));
-    }
-    return p;
-  }, [months, last]);
+  // Quick dates inside the calendar, as on the other sales pages: the current month, year to date, then each earlier month, newest first.
+  const monthPresets = (a: number, b: number): Preset[] => {
+    const whole = (m: string) => ({ from: monthStart(m), to: monthEnd(m) });
+    const out: Preset[] = [{ key: "cur", label: `${months.includes(currentMonth) ? "Current month" : "Latest month"} (${monthShort(openMonth)})`, span: defaultSpan }];
+    if (b > a) out.push({ key: "ytd", label: "Year to date", span: { from: monthStart(months[a]), to: monthEnd(months[b]) } });
+    for (let i = b; i >= a; i--) if (months[i] !== openMonth) out.push({ key: months[i], label: `${monthLong(months[i])}`, span: whole(months[i]) });
+    return out;
+  };
+  const presets = useMemo(() => monthPresets(0, last), [months, last]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tablePresets = useMemo(() => monthPresets(from, to).filter((p) => p.span.from >= monthStart(months[from]) && p.span.to <= monthEnd(months[to])), [months, from, to]); // eslint-disable-line react-hooks/exhaustive-deps
   const bounds = (a: number, b: number) => ({ min: fromIso(monthStart(months[a])), max: fromIso(monthEnd(months[b])) });
   const page = bounds(0, last);
   const inner = bounds(from, to);
+  // The table follows the page dates until its own are picked, and shows them like any other dates.
+  const innerSpan: DateSpan = { from: monthStart(months[from]), to: monthEnd(months[to]) };
 
   // Share of net sales is a figure for categories and items. One item month by month shows net sales or units.
   const metricOpts = CAT_METRICS.filter((m) => level < 2 || m.value !== "share").map((m) => ({ value: m.value, label: m.label }));
@@ -381,7 +431,7 @@ function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { mon
   const popular = [...partners].filter((r) => r.lift < 1.15).sort((x, y) => y.attach - x.attach)[0];
 
   const reset = () => {
-    setSpan(NO_SPAN);
+    setSpan(defaultSpan);
     setMeasure("net");
     setQ("");
     setCat("all");
@@ -393,18 +443,18 @@ function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { mon
     <>
       <FilterBar
         active={[
-          ...(!isOpen(span) ? [{ key: "m", label: `Months: ${rangeLabel}`, onClear: () => setSpan(NO_SPAN) }] : []),
+          ...(!isDefault ? [{ key: "m", label: `Dates: ${rangeLabel}`, onClear: () => setSpan(defaultSpan) }] : []),
           ...(cat !== "all" ? [{ key: "c", label: `Category: ${cat}`, onClear: () => setCat("all") }] : []),
           ...(q ? [{ key: "q", label: `Item: “${q}”`, onClear: () => setQ("") }] : []),
           ...(measure !== "net" ? [{ key: "mea", label: "Rank by: Units", onClear: () => setMeasure("net") }] : []),
           ...(channel !== "all" ? [{ key: "ch", label: `Channel: ${ITEM_CHANNELS.find((c) => c.key === channel)?.label}`, onClear: () => onChannel("all") }] : []),
         ]}
         onClearAll={reset}
-        summary={`${base.length} items · ${rangeLabel}${isOpen(span) ? "" : " (the figures are monthly, so dates count as whole months)"} · ${outlets} outlets in Malaysia`}
+        summary={`${base.length} items · ${rangeLabel} (the figures are monthly, so dates count as whole months) · ${outlets} of the 46 HQ outlets`}
       >
         <FilterSearch value={q} onChange={setQ} placeholder="Search items" />
         <ChannelFilter value={channel} onChange={onChannel} loaded={loaded} />
-        <DateRangeFilter label="Dates" value={span} onChange={setSpan} min={page.min} max={page.max} presets={presets} hideTime />
+        <DateRangeFilter label="Dates" value={span} onChange={(s) => setSpan(isOpen(s) ? defaultSpan : s)} min={page.min} max={page.max} presets={presets} hideTime />
         <FilterSelect boxed label="Category" value={cat} onChange={setCat} options={[{ value: "all", label: "All categories" }, ...categories.map((c) => ({ value: c, label: c }))]} />
         <FilterSelect boxed label="Rank by" value={measure} onChange={(v) => setMeasure(v as Measure)} options={[{ value: "net", label: "Net sales (RM)" }, { value: "units", label: "Units" }]} />
       </FilterBar>
@@ -556,7 +606,7 @@ function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { mon
               {baskets ? <FilterSearchSelect label="Item" value={pickedItem} onChange={selectItem} options={basketOptions} searchPlaceholder="Search items" className="max-w-full overflow-hidden" /> : null}
             </div>
             {!baskets ? (
-              <p className="py-8 text-center text-sm text-muted-foreground">The bill data (public/data/item-baskets.json) is not built yet.</p>
+              <p className="py-8 text-center text-sm text-muted-foreground">There is no bill data yet.</p>
             ) : bk ? (
               <>
                 <dl className="grid grid-cols-3 divide-x rounded-lg border text-sm">
@@ -599,8 +649,8 @@ function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { mon
               <h2 className="text-base font-semibold">How big is a bill</h2>
               <p className="text-xs text-muted-foreground">Items on an average POS bill and its net sales, month by month, for the whole chain. A rising line means customers add more to each order.</p>
             </div>
-            {baskets ? <BasketTrend months={baskets.months} itemsPerBill={baskets.itemsPerBill} valuePerBill={baskets.valuePerBill} /> : <p className="py-8 text-center text-sm text-muted-foreground">Not built yet.</p>}
-            {baskets ? <p className="text-xs text-muted-foreground tabular-nums">{units(baskets.bills)} bills in Malaysia outlets. Items are counted once per bill, sizes apart. Add-ons and combo names are not counted as items, the pizzas inside a combo are.</p> : null}
+            {baskets ? <BasketTrend months={baskets.months} itemsPerBill={baskets.itemsPerBill} valuePerBill={baskets.valuePerBill} /> : <p className="py-8 text-center text-sm text-muted-foreground">There is no bill data yet.</p>}
+            {baskets ? <p className="text-xs text-muted-foreground tabular-nums">{units(baskets.bills)} bills in the 46 HQ outlets. Items are counted once per bill, sizes apart. Add-ons and combo names are not counted as items, the pizzas inside a combo are.</p> : null}
             {baskets && bk ? (
               <div className="mt-2 flex flex-col gap-3 border-t pt-4">
                 <div>
@@ -637,14 +687,14 @@ function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { mon
         </div>
         <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-3">
           <FilterSearch value={tq} onChange={setTq} placeholder="Search this table" />
-          <DateRangeFilter label="Dates" value={tspan} onChange={setTspan} min={inner.min} max={inner.max} presets={presets.filter((p) => isOpen(p.span) || (p.span.from >= monthStart(months[from]) && p.span.to <= monthEnd(months[to])))} hideTime />
+          <DateRangeFilter label="Dates" value={isOpen(tspan) ? innerSpan : tspan} onChange={(s) => setTspan(isOpen(s) || (s.from === innerSpan.from && s.to === innerSpan.to) ? NO_SPAN : s)} min={inner.min} max={inner.max} presets={tablePresets} hideTime />
           <FilterSelect boxed label="Status" value={status} onChange={(v) => setStatus(v as Status)} options={[{ value: "all", label: "Any" }, { value: "selling", label: `Sold in ${monthShort(months[tTo])}` }, { value: "stopped", label: `Not sold in ${monthShort(months[tTo])}` }]} />
           {sizes.length ? <FilterSelect boxed label="Size" value={size} onChange={setSize} options={[{ value: "all", label: "Any size" }, ...sizes.map((s) => ({ value: s, label: s }))]} /> : null}
         </div>
         {tNarrowed ? (
           <div className="flex flex-wrap items-center gap-2 border-t px-4 py-3">
             {tq ? <Chip label={`Search: “${tq}”`} onClear={() => setTq("")} /> : null}
-            {tDates ? <Chip label={`Months: ${tLabel}`} onClear={() => setTspan(NO_SPAN)} /> : null}
+            {tDates ? <Chip label={`Dates: ${tLabel}`} onClear={() => setTspan(NO_SPAN)} /> : null}
             {status !== "all" ? <Chip label={`Status: ${status === "selling" ? `Sold in ${monthShort(months[tTo])}` : `Not sold in ${monthShort(months[tTo])}`}`} onClear={() => setStatus("all")} /> : null}
             {size !== "all" ? <Chip label={`Size: ${size}`} onClear={() => setSize("all")} /> : null}
             <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={clearTable}>
@@ -746,6 +796,8 @@ function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { mon
         </div>
         <TablePagination view={tv} noun="items" note="Combos and deals are a category of their own. A pizza sold inside a combo adds to the units but little or nothing to the ringgit, so RM per unit is only a guide for items sold on their own. The figures are monthly, so dates count as whole months." />
       </Card>
+
+      <HowToRead first={months[0]} last={months[months.length - 1]} />
     </>
   );
 }

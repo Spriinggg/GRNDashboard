@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { ChannelLogo } from "@/components/channel-parts";
 import { useData } from "@/components/data-provider";
+import { ItemSalesUploadCard } from "@/components/item-sales-upload";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { FilterSelect } from "@/components/filter-select";
 import type { SelectOption } from "@/components/filter-select";
@@ -20,6 +21,8 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useTableView } from "@/hooks/use-table-view";
 import { dKey, fmtD, outletsOf, toIsoDate } from "@/lib/calc";
+import { fetchItemDays, itemDbOn, type ItemDay } from "@/lib/item-sales-db";
+import { Tip } from "@/components/tip";
 import { confirmDialog } from "@/lib/notify";
 import { CHANNELS } from "@/lib/channel-mock";
 import type { ChannelKey } from "@/lib/channel-mock";
@@ -92,7 +95,7 @@ function upParts(iso?: string): { upDay: string; upHour: number } {
   return d && !isNaN(+d) ? { upDay: toIso(d), upHour: d.getHours() } : { upDay: "", upHour: -1 };
 }
 
-type DayRow = UploadRow & { key: string; outlet: string; date: string; iso: string; sample: boolean; sales: boolean; channels: boolean; chs: ChannelKey[]; count: boolean; movement: boolean; grn: boolean; complete: boolean; items: number; by: string; at: string; files: string[]; upDay: string; upHour: number };
+type DayRow = UploadRow & { key: string; outlet: string; date: string; iso: string; sample: boolean; sales: boolean; channels: boolean; chs: ChannelKey[]; count: boolean; movement: boolean; grn: boolean; complete: boolean; items: number; itemSales: "saved" | "read" | ""; itemBills: number; itemNet: number; itemKinds: number; by: string; at: string; files: string[]; upDay: string; upHour: number };
 
 function SourceCard({ source, loadedText, names, over, setOver, onFiles, disabled }: { source: (typeof SOURCES)[number]; loadedText: string; names: string[]; over: boolean; setOver: (on: boolean) => void; onFiles: (files: File[]) => void; disabled: boolean }) {
   const input = useRef<HTMLInputElement>(null);
@@ -219,6 +222,13 @@ export default function Upload() {
   const [ch, setCh] = useState<ChannelFilter>("all");
   const [cols, setCols] = useState<ColumnFilters>(NO_COLUMN_FILTERS); // one filter for each column of the table
   const setCol = <K extends keyof ColumnFilters>(k: K, v: ColumnFilters[K]) => setCols((c) => ({ ...c, [k]: v }));
+  // The outlet-days that have item sales ("OUTLETKEY|yyyy-mm-dd"): saved in Supabase, or only read this visit when Supabase is not connected.
+  const [itemSaved, setItemSaved] = useState<Map<string, ItemDay>>(new Map());
+  const [itemRead, setItemRead] = useState<Set<string>>(new Set());
+  const loadItemDays = () => {
+    if (itemDbOn) void fetchItemDays().then((d) => setItemSaved(new Map(d.filter((x) => x.platform === "pos").map((x) => [x.id, x]))));
+  };
+  useEffect(loadItemDays, []);
   // The table lists every saved day, so every saved day is loaded here.
   useEffect(() => {
     void ensureRange(NO_SPAN);
@@ -237,10 +247,10 @@ export default function Upload() {
           const d = store[key];
           const chs = channelsOf(d);
           const [sales, channels, count, movement, grn] = [!!d.sales, chs.length > 0, !!d.nCounts, !!d.mv, !!d.grns?.length];
-          return { key, outlet: d.outlet, date: d.date, dateText: fmtD(d.date), iso: toIsoDate(d.date), sample: d.sample, sales, channels, chs, chLabels: chs.map((k) => CHANNEL_BY_KEY[k].label), count, movement, grn, complete: sales && count && movement, items: d.items?.length ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", atText: fmtTs(d.upAt), files: d.files ?? [], ...upParts(d.upAt) };
+          return { key, outlet: d.outlet, date: d.date, dateText: fmtD(d.date), iso: toIsoDate(d.date), sample: d.sample, sales, channels, chs, chLabels: chs.map((k) => CHANNEL_BY_KEY[k].label), count, movement, grn, complete: sales && count && movement, items: d.items?.length ?? 0, itemSales: (itemSaved.has(`${key.split("|")[0]}|${toIsoDate(d.date)}`) ? "saved" : itemRead.has(`${key.split("|")[0]}|${toIsoDate(d.date)}`) ? "read" : "") as DayRow["itemSales"], itemBills: itemSaved.get(`${key.split("|")[0]}|${toIsoDate(d.date)}`)?.bills ?? 0, itemNet: itemSaved.get(`${key.split("|")[0]}|${toIsoDate(d.date)}`)?.net ?? 0, itemKinds: itemSaved.get(`${key.split("|")[0]}|${toIsoDate(d.date)}`)?.items ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", atText: fmtTs(d.upAt), files: d.files ?? [], ...upParts(d.upAt) };
         })
         .sort((a, b) => dKey(b.date) - dKey(a.date) || a.outlet.localeCompare(b.outlet)),
-    [store],
+    [store, itemSaved, itemRead],
   );
 
   const hasChannel = (r: DayRow, c: ChannelFilter) => (c === "all" ? true : c === "none" ? r.chs.length === 0 : r.chs.includes(c));
@@ -284,7 +294,7 @@ export default function Upload() {
   const view = useTableView(filtered, {
     pageSize: 10,
     resetKey: `${q}|${show}|${ch}|${span.from}|${span.to}|${dow}|${upSpan.from}|${upSpan.to}|${upHours.from}|${upHours.to}|${JSON.stringify(cols)}`,
-    sorts: { date: (r) => dKey(r.date), outlet: (r) => r.outlet, sales: (r) => Number(r.sales), channels: (r) => r.chs.length, count: (r) => Number(r.count), movement: (r) => Number(r.movement), grn: (r) => Number(r.grn), items: (r) => r.items, at: (r) => r.at },
+    sorts: { date: (r) => dKey(r.date), outlet: (r) => r.outlet, sales: (r) => Number(r.sales), channels: (r) => r.chs.length, count: (r) => Number(r.count), movement: (r) => Number(r.movement), grn: (r) => Number(r.grn), itemSales: (r) => (r.itemSales === "saved" ? 1 + r.itemBills : 0), items: (r) => r.items, at: (r) => r.at },
   });
   const isos = rows.map((r) => r.iso).filter(Boolean).sort();
   const min = bounds ? fromIso(bounds.min) : isos.length ? fromIso(isos[0]) : new Date(2026, 0, 1);
@@ -356,17 +366,27 @@ export default function Upload() {
           items
           id="items"
           title="Sales by items"
-          hint="One item parser for every channel: what each item sold, at the till and on each platform. Layout only for now, the parsers come next."
+          hint="One item parser for every channel: what each item sold, at the till and on each platform. The POS parser is live, the platform parsers come next."
           mark={
             <span className="flex size-11 items-center justify-center rounded-xl bg-primary text-primary-foreground">
               <Receipt aria-hidden className="size-6" />
             </span>
           }
-          chip="Not built yet"
+          chip={itemDbOn ? "POS items live" : "POS items: read only"}
         >
-          {ITEM_SOURCES.map((s) => (
-            <ItemSourceCard key={s.id} source={s} />
-          ))}
+          {ITEM_SOURCES.map((s) =>
+            s.id === "pos" && s.logo.type === "img" ? (
+              <ItemSalesUploadCard
+                key={s.id}
+                title={s.title}
+                hint={s.hint}
+                logo={{ src: s.logo.src, name: s.logo.name }}
+                onDays={(ids, saved) => (saved ? loadItemDays() : setItemRead((cur) => new Set([...cur, ...ids])))}
+              />
+            ) : (
+              <ItemSourceCard key={s.id} source={s} />
+            ),
+          )}
         </GroupPanel>
         <p className="text-xs text-muted-foreground">The three required files for the same outlet and date make a day complete: POS sales, stock count and stock movement. A GRN is a delivery record, so it is optional, and a day without one is a day with no delivery. Sales by channel and checklists are optional too. Upload a week of files to build the history. You can also drop files on a card.</p>
         <div className="flex flex-wrap gap-2">
@@ -451,7 +471,7 @@ export default function Upload() {
             ) : null}
           </div>
           <div className="overflow-x-auto px-2 pb-2">
-            <Table className="min-w-[1020px]">
+            <Table className="min-w-[1120px]">
               <TableHeader>
                 <TableRow>
                   <SortHead label="Day" sortKey="date" sort={view.sort} onSort={view.toggleSort} className="text-left" />
@@ -461,6 +481,7 @@ export default function Upload() {
                   <SortHead label="Stock count" sortKey="count" sort={view.sort} onSort={view.toggleSort} className="text-left" />
                   <SortHead label="Movement" sortKey="movement" sort={view.sort} onSort={view.toggleSort} className="text-left" />
                   <SortHead label="GRN" sortKey="grn" sort={view.sort} onSort={view.toggleSort} className="text-left" />
+                  <SortHead label="Item sales" sortKey="itemSales" sort={view.sort} onSort={view.toggleSort} className="text-left" />
                   <SortHead label="Items" sortKey="items" sort={view.sort} onSort={view.toggleSort} className="text-right" />
                   <SortHead label="Uploaded" sortKey="at" sort={view.sort} onSort={view.toggleSort} className="text-left" />
                   <TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
@@ -489,6 +510,20 @@ export default function Upload() {
                     <TableCell><CheckStatus ok={r.count} yes="Loaded" no="Missing" /></TableCell>
                     <TableCell><CheckStatus ok={r.movement} yes="Loaded" no="Missing" /></TableCell>
                     <TableCell>{r.grn ? <CheckStatus ok yes="Loaded" no="" /> : <span className="text-sm text-muted-foreground">None</span>}</TableCell>
+                    <TableCell>
+                      {r.itemSales === "saved" ? (
+                        <Tip text={`${r.itemBills.toLocaleString("en-MY")} ${r.itemBills === 1 ? "bill" : "bills"}, RM ${r.itemNet.toLocaleString("en-MY", { maximumFractionDigits: 0 })} item sales, ${r.itemKinds} different items. From the Zeoniq receipts.`}>
+                          <span className="flex items-center gap-2 whitespace-nowrap">
+                            <SourceLogo src="/logos/zeoniq.png" name="Zeoniq" />
+                            {r.itemBills ? <span className="text-xs text-muted-foreground tabular-nums">{r.itemBills.toLocaleString("en-MY")} {r.itemBills === 1 ? "bill" : "bills"}</span> : null}
+                          </span>
+                        </Tip>
+                      ) : r.itemSales === "read" ? (
+                        <span className="text-xs text-muted-foreground">Read, not saved</span>
+                      ) : (
+                        <span className="text-sm text-muted-foreground">None</span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-right tabular-nums">{r.items}</TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {r.by ? <span className="block text-sm text-foreground">{r.by}</span> : null}
@@ -537,7 +572,7 @@ export default function Upload() {
               </div>
             ) : null}
           </div>
-          <TablePagination view={view} noun="outlet days" note="Each row is one outlet on one day. Loaded means the file for that source is in. Channels is optional. Hover an outlet to see the files that made the day." />
+          <TablePagination view={view} noun="outlet days" note="Each row is one outlet on one day. Loaded means the file for that source is in. Channels is optional. Item sales shows the platforms whose item data is saved for the day. Hover an outlet to see the files that made the day." />
         </Card>
       </section>
     </>
