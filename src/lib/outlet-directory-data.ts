@@ -124,6 +124,7 @@ export const OUTLET_ALIASES: AliasRow[] = [
   { grn: "Sungai Petani", source: "grab", alias: "US Pizza - Sungai Petani" },
   { grn: "Sungai Petani", source: "shopee", alias: "US Pizza - Sg Petani" },
   { grn: "Taman Connaught", source: "app", alias: "US PIZZA - Taman Connaught" },
+  { grn: "Taman Connaught", source: "app", alias: "US PIZZA - Taman Connaught, Cheras" },
   { grn: "Taman Connaught", source: "grab", alias: "US Pizza - Taman Connaught" },
   { grn: "Taman Connaught", source: "shopee", alias: "US Pizza - Taman Connaught" },
   { grn: "Taman Universiti", source: "app", alias: "US PIZZA - Taman U Skudai" },
