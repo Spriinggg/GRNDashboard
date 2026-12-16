@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useTableView } from "@/hooks/use-table-view";
-import { dKey, fmtD, outletsOf, toIsoDate } from "@/lib/calc";
+import { dKey, fmtD, hasMv, nGrns, nItems, outletsOf, toIsoDate } from "@/lib/calc";
 import { fetchItemDays, itemDbOn, type ItemDay } from "@/lib/item-sales-db";
 import { Tip } from "@/components/tip";
 import { confirmDialog } from "@/lib/notify";
@@ -40,8 +40,8 @@ type Logo = { type: "img"; src: string; name: string } | { type: "channels" };
 const SOURCES: { kind: Kind; title: string; hint: string; accept: string; required: boolean; logo: Logo; loaded: (d: Day) => boolean }[] = [
   { kind: "sales", title: "POS sales", hint: "Product Sales Listing, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/zeoniq.png", name: "Zeoniq" }, loaded: (d) => !!d.sales },
   { kind: "stockcount", title: "Stock count", hint: "Stock Count Raw Materials, AM and PM, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.nCounts },
-  { kind: "movement", title: "Stock movement", hint: "Movement Details Raw Materials, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.mv },
-  { kind: "grn", title: "GRN, goods received", hint: "Goods Received Note, .pdf", accept: ".pdf", required: false, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.grns?.length },
+  { kind: "movement", title: "Stock movement", hint: "Movement Details Raw Materials, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => hasMv(d) },
+  { kind: "grn", title: "GRN, goods received", hint: "Goods Received Note, .pdf", accept: ".pdf", required: false, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => nGrns(d) > 0 },
   { kind: "channels", title: "Sales by channel", hint: "App, Grab, Shopee or FoodPanda export, .xlsx or .csv", accept: ".csv,.xlsx,.xls", required: false, logo: { type: "channels" }, loaded: (d) => !!(d.channels || d.platforms) },
   { kind: "checklist", title: "Checklists", hint: "Checklist Reports, .xlsx", accept: ".xlsx,.xls", required: false, logo: { type: "img", src: "/logos/treeams.png", name: "TreeAMS" }, loaded: () => false },
 ];
@@ -210,7 +210,7 @@ function ItemSourceCard({ source }: { source: (typeof ITEM_SOURCES)[number] }) {
 }
 
 export default function Upload() {
-  const { store, checklist, fileNames, handleFiles, loadSample, clearAll, status, progress, requests, deleteDay, requestDelete, bounds, hidden, ensureRange } = useData();
+  const { store, checklist, fileNames, handleFiles, loadSample, clearAll, status, progress, requests, deleteDay, requestDelete, bounds, hidden } = useData();
   const { isAdmin } = useAuth();
   const [over, setOver] = useState<Kind | null>(null);
   const [q, setQ] = useState("");
@@ -229,10 +229,6 @@ export default function Upload() {
     if (itemDbOn) void fetchItemDays().then((d) => setItemSaved(new Map(d.filter((x) => x.platform === "pos").map((x) => [x.id, x]))));
   };
   useEffect(loadItemDays, []);
-  // The table lists every saved day, so every saved day is loaded here.
-  useEffect(() => {
-    void ensureRange(NO_SPAN);
-  }, [ensureRange]);
 
   const days = useMemo(() => Object.values(store), [store]);
   const nD = days.length;
@@ -246,8 +242,8 @@ export default function Upload() {
         .map((key) => {
           const d = store[key];
           const chs = channelsOf(d);
-          const [sales, channels, count, movement, grn] = [!!d.sales, chs.length > 0, !!d.nCounts, !!d.mv, !!d.grns?.length];
-          return { key, outlet: d.outlet, date: d.date, dateText: fmtD(d.date), iso: toIsoDate(d.date), sample: d.sample, sales, channels, chs, chLabels: chs.map((k) => CHANNEL_BY_KEY[k].label), count, movement, grn, complete: sales && count && movement, items: d.items?.length ?? 0, itemSales: (itemSaved.has(`${key.split("|")[0]}|${toIsoDate(d.date)}`) ? "saved" : itemRead.has(`${key.split("|")[0]}|${toIsoDate(d.date)}`) ? "read" : "") as DayRow["itemSales"], itemBills: itemSaved.get(`${key.split("|")[0]}|${toIsoDate(d.date)}`)?.bills ?? 0, itemNet: itemSaved.get(`${key.split("|")[0]}|${toIsoDate(d.date)}`)?.net ?? 0, itemKinds: itemSaved.get(`${key.split("|")[0]}|${toIsoDate(d.date)}`)?.items ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", atText: fmtTs(d.upAt), files: d.files ?? [], ...upParts(d.upAt) };
+          const [sales, channels, count, movement, grn] = [!!d.sales, chs.length > 0, !!d.nCounts, hasMv(d), nGrns(d) > 0];
+          return { key, outlet: d.outlet, date: d.date, dateText: fmtD(d.date), iso: toIsoDate(d.date), sample: d.sample, sales, channels, chs, chLabels: chs.map((k) => CHANNEL_BY_KEY[k].label), count, movement, grn, complete: sales && count && movement, items: nItems(d), itemSales: (itemSaved.has(`${key.split("|")[0]}|${toIsoDate(d.date)}`) ? "saved" : itemRead.has(`${key.split("|")[0]}|${toIsoDate(d.date)}`) ? "read" : "") as DayRow["itemSales"], itemBills: itemSaved.get(`${key.split("|")[0]}|${toIsoDate(d.date)}`)?.bills ?? 0, itemNet: itemSaved.get(`${key.split("|")[0]}|${toIsoDate(d.date)}`)?.net ?? 0, itemKinds: itemSaved.get(`${key.split("|")[0]}|${toIsoDate(d.date)}`)?.items ?? 0, by: d.upBy ?? "", at: d.upAt ?? "", atText: fmtTs(d.upAt), files: d.files ?? [], ...upParts(d.upAt) };
         })
         .sort((a, b) => dKey(b.date) - dKey(a.date) || a.outlet.localeCompare(b.outlet)),
     [store, itemSaved, itemRead],

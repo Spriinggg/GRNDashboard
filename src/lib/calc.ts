@@ -40,7 +40,7 @@ export function outletsOf(store: Store) {
   const m: Record<string, { name: string; dates: string[] }> = {};
   for (const k in store) {
     const d = store[k];
-    if (!d.items) continue;
+    if (d._tier === 'slim' ? !d._nItems : !d.items) continue; // a short day has no items, only how many (a day with an empty list of items is left out there)
     (m[d.ok] = m[d.ok] || { name: d.outlet, dates: [] }).dates.push(d.date);
   }
   return m;
@@ -70,6 +70,13 @@ export function money(d: Day): Money {
   if (d.sum) {
     const s = d.sum, v = s.actual - s.ideal;
     return { ok: true, sales: s.sales, ideal: s.ideal, actual: s.actual, variance: v, actPct: s.sales ? (s.actual / s.sales) * 100 : 0, idealPct: s.sales ? (s.ideal / s.sales) * 100 : 0, varPct: s.sales ? (v / s.sales) * 100 : 0 };
+  }
+  // A short day has no items or movement; its food figures were worked out by the database from the full day (day_slim_data), the same way as below.
+  if (d._tier === 'slim' && d._food) {
+    const f = d._food;
+    if (!f.ok) return { ok: false };
+    const sales = f.sales || 0, ideal = f.ideal || 0, actual = f.actual || 0, v = actual - ideal;
+    return { ok: true, sales, ideal, actual, variance: v, actPct: sales ? (actual / sales) * 100 : 0, idealPct: sales ? (ideal / sales) * 100 : 0, varPct: sales ? (v / sales) * 100 : 0 };
   }
   if (!d.items || !d.mv || !d.sales) return { ok: false };
   let ideal = 0, actual = 0;
@@ -139,3 +146,8 @@ export function grnCheck(d?: Day | null): GrnCheck[] | null {
     return { no: g.no, items, rec, total: items.length, miss: items.length - rec };
   });
 }
+
+// What a day holds, whether it is the full day or the short copy of it (day_slim carries these three numbers instead of the long part).
+export const hasMv = (d: Day): boolean => (d._tier === 'slim' ? !!d._hasMv : !!d.mv);
+export const nItems = (d: Day): number => (d._tier === 'slim' ? d._nItems ?? 0 : d.items?.length ?? 0);
+export const nGrns = (d: Day): number => (d._tier === 'slim' ? d._nGrns ?? 0 : d.grns?.length ?? 0);

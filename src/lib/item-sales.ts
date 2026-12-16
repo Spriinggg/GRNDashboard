@@ -44,7 +44,7 @@ export const short = (n: number) => (n >= 1e6 ? `${Math.round(n / 1e4) / 100}m` 
 // The channels an item can be sold through. Every channel is a `platform` of the same tables (item_sales_month, read by item_sales_page), so a new
 // channel adds rows and never changes the shape. `platform` is null while that channel's item parser is not built: nothing is read for it and the page
 // says "not loaded". To switch a channel on, build its parser (it saves under its platform) and put the platform here.
-// The page reads Supabase (supabase/migrations/20261214_create_item_sales.sql). Without Supabase (no .env) there is nothing to read: the page ships
+// The page reads Supabase (supabase/migrations/20261214035644_create_item_sales.sql). Without Supabase (no .env) there is nothing to read: the page ships
 // empty with a notice and nothing is fetched.
 export const ITEM_SALES_READY = !!supabase;
 
@@ -112,6 +112,57 @@ export function useItemSales() {
     };
   }, []);
   return state;
+}
+
+/** What item_sales_span returns: the totals over a range of dates and the items with the most net sales. */
+export type ItemSpan = { units: number; net: number; bills: number; outlets: number; items: { name: string; u: number; n: number }[] };
+
+const num = (v: unknown) => Number(v ?? 0) || 0;
+function itemSpanFromRpc(json: unknown): ItemSpan {
+  const j = (json ?? {}) as { units?: unknown; net?: unknown; bills?: unknown; outlets?: unknown; items?: { name: string; u: unknown; n: unknown }[] };
+  return { units: num(j.units), net: num(j.net), bills: num(j.bills), outlets: num(j.outlets), items: (j.items ?? []).map((i) => ({ name: i.name, u: num(i.u), n: num(i.n) })) };
+}
+
+// An open end of a range (no date) reads as every date.
+const FROM_ALL = "1900-01-01";
+const TO_ALL = "2999-12-31";
+
+/**
+ * The item sales of a range of dates, for the Dashboard card (the item_sales_span function, read from the day table). `outlets` limits it to those outlet
+ * keys, or null for every outlet. `before` is the same figures for the range of dates before, for the change; it is null when there is none.
+ * The figures belong to the range they were read for: while a new range loads, `data` is null (never the figures of the range before, which would sit under
+ * the wrong dates), and `loading` is true.
+ */
+export function useItemSalesSpan(span: DateSpan, prev: DateSpan | null, outlets: string[] | null) {
+  const [state, setState] = useState<{ key: string; data: ItemSpan | null; before: ItemSpan | null; error: string | null } | null>(null);
+  const outletKey = outlets ? outlets.join(",") : null;
+  const from = span.from || FROM_ALL;
+  const to = span.to || TO_ALL;
+  const pFrom = prev ? prev.from || FROM_ALL : null;
+  const pTo = prev ? prev.to || TO_ALL : null;
+  const key = `${from}|${to}|${pFrom}|${pTo}|${outletKey}`;
+  useEffect(() => {
+    if (!ITEM_SALES_READY || !supabase) {
+      setState({ key, data: null, before: null, error: null });
+      return;
+    }
+    let live = true;
+    const db = supabase;
+    const p_outlets = outletKey === null ? null : outletKey ? outletKey.split(",") : [];
+    const read = async (a: string, b: string, limit: number) => {
+      const { data, error } = await db.rpc("item_sales_span", { p_from: a, p_to: b, p_outlets, p_platforms: ["pos"], p_limit: limit });
+      if (error) throw new Error(error.message);
+      return itemSpanFromRpc(data);
+    };
+    Promise.all([read(from, to, 5), pFrom && pTo ? read(pFrom, pTo, 0) : Promise.resolve(null)])
+      .then(([data, before]) => live && setState({ key, data, before, error: null }))
+      .catch((e: Error) => live && setState({ key, data: null, before: null, error: e.message }));
+    return () => {
+      live = false;
+    };
+  }, [key, from, to, pFrom, pTo, outletKey]);
+  const current = state && state.key === key ? state : null;
+  return { data: current?.data ?? null, before: current?.before ?? null, error: current?.error ?? null, loading: !current };
 }
 
 export const sum = (a: number[], from: number, to: number) => {

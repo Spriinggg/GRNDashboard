@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { Search } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
+import { FilterSelect } from "@/components/filter-select";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -66,9 +67,10 @@ export function OutletMap({ pins, selected, onSelect, onClear, legend, help, tit
 
   return (
     <Card className="w-full gap-3 p-5 shadow-sm">
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
-        <h2 className="text-base font-semibold">{title}</h2>
-        <div className="relative order-last w-full sm:order-none sm:w-60">
+      <h2 className="text-base font-semibold">{title}</h2>
+      {/* The map's own filters: the search takes what is left of the row, the two dropdowns (area, and the figure the page offers) stay together and drop under it on a narrow card. */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-48 flex-1">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             role="combobox"
@@ -132,24 +134,11 @@ export function OutletMap({ pins, selected, onSelect, onClear, legend, help, tit
             </ul>
           ) : null}
         </div>
-        <div role="group" aria-label="Map area" className="ml-auto flex gap-1 rounded-lg bg-muted p-1">
-          {regions.map((r) => (
-            <button
-              key={r.key}
-              type="button"
-              aria-pressed={region === r.key}
-              onClick={() => setRegion(r.key)}
-              className={cn(
-                "rounded-md px-3 py-1 text-sm font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                region === r.key ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {r.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <FilterSelect boxed label="Area" value={region} onChange={setRegion} options={regions.map((r) => ({ value: r.key, label: r.label }))} />
+          {extra}
         </div>
       </div>
-      {extra}
       <div className="isolate min-h-[320px] flex-1 overflow-hidden rounded-lg">
         <OutletMapView pins={pins} selected={selected} region={region} onSelect={onSelect} />
       </div>

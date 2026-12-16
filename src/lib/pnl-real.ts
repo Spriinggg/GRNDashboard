@@ -21,6 +21,7 @@ const isoOf = (m: number, d: number) => `2026-${String(m + 1).padStart(2, "0")}-
 // Purchases (GRN) in ringgit for one day: food items received against a GRN (matched in the stock movement by the GRN
 // number in the reason), valued at the movement's unit cost for that item.
 function grnValue(d: Day): number {
+  if (d._tier === "slim" && d._food) return d._food.grn; // a short day: worked out by the database from the full day (day_slim_data)
   if (!d.items || !d.mv) return 0;
   let v = 0;
   for (const it of d.items) {

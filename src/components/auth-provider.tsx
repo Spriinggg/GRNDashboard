@@ -1,5 +1,6 @@
 "use client";
 
+import { clearSlimCache } from "@/lib/slim-cache";
 import type { Session } from "@supabase/supabase-js";
 import { Eye, EyeOff } from "lucide-react";
 import Image from "next/image";
@@ -83,6 +84,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await supabase?.auth.signOut();
     } finally {
+      await clearSlimCache(); // the browser copy of the short days belongs to the person who was signed in
       window.location.assign("/");
     }
   }, []);

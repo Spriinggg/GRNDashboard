@@ -13,6 +13,11 @@ import { anomaliesOf } from "@/lib/anomaly-lines";
 import { HQ, HQ_KEYS } from "@/lib/hq-outlets";
 import { withRetry } from "@/lib/retry";
 import { daySummaryRow } from "@/lib/checks";
+import { FAST_INDEX_ON, isSlim, isSlimPage } from "@/lib/tiers";
+import { addDaysIso } from "@/lib/today";
+import { readSlimCache, writeSlimCache } from "@/lib/slim-cache";
+import { mergeCached, sinceOf } from "@/lib/slim-cache-plan";
+import type { CachedDay } from "@/lib/slim-cache-plan";
 import { SUMMARY_COLUMNS, isMissingTable } from "@/lib/day-summary";
 import { clearGrnChecks, deleteGrnChecks, saveGrnChecks } from "@/lib/grn-check-db";
 import type { SummaryRow } from "@/lib/day-summary";
@@ -56,6 +61,50 @@ async function readAllPages<T>(page: (from: number, to: number) => PromiseLike<{
     if ((data?.length ?? 0) < PAGE) return rows;
   }
 }
+// The same read when the number of rows is already known: every page is asked for at once (a few at a time) instead of one after the other. A page
+// that fails is tried again on its own. The pages come back in order, so the result is the same as readAllPages.
+async function readPagesParallel<T>(total: number, page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>, concurrency = 6): Promise<T[]> {
+  const pages = Math.ceil(total / PAGE);
+  const out: T[][] = new Array(pages);
+  let next = 0;
+  const worker = async () => {
+    for (;;) {
+      const i = next++;
+      if (i >= pages) return;
+      const { data, error } = await withRetry(async () => await page(i * PAGE, (i + 1) * PAGE - 1), { failed: (r) => !!r.error });
+      if (error) throw error;
+      out[i] = data ?? [];
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(concurrency, pages) }, worker));
+  return out.flat();
+}
+type IndexRow = { id: string; outlet_key: string | null; date_iso: string | null; n_counts: string | null };
+// The list of every saved day. It is read from day_summary (short rows, kept in step with datasets by the database), plus the rows without a date
+// (the checklist row and any day saved before the date column existed), which day_summary does not hold. The two together must add up to the number
+// of rows in datasets; if they do not, or anything fails, the list is read from datasets as before (slow, and near the 8 second limit on its deepest pages).
+async function readIndex(): Promise<IndexRow[]> {
+  if (FAST_INDEX_ON) {
+    try {
+      // The three small questions first (how many summary rows, the rows without a date, how many rows datasets holds), then every page of the summary at once.
+      const [sumCount, rest, count] = await Promise.all([
+        withRetry(async () => await supabase!.from("day_summary").select("id", { count: "exact", head: true }), { failed: (r) => !!r.error }),
+        withRetry(async () => await supabase!.from("datasets").select("id,outlet_key,date_iso").is("date_iso", null), { failed: (r) => !!r.error }),
+        withRetry(async () => await supabase!.from("datasets").select("id", { count: "exact", head: true }), { failed: (r) => !!r.error }),
+      ]);
+      if (sumCount.error) throw sumCount.error;
+      if (rest.error) throw rest.error;
+      if (count.error) throw count.error;
+      const sum = await readPagesParallel<{ id: string; outlet_key: string; date_iso: string; n_counts: number }>(sumCount.count ?? 0, (a, b) => supabase!.from("day_summary").select("id,outlet_key,date_iso,n_counts").order("id").range(a, b));
+      const rows: IndexRow[] = [...sum.map((r) => ({ ...r, n_counts: String(r.n_counts) })), ...(rest.data ?? []).map((r) => ({ ...r, n_counts: null }))];
+      if (rows.length !== count.count) throw new Error(`the summary has ${rows.length} days but datasets has ${count.count}`);
+      return rows;
+    } catch (e) {
+      console.warn("The fast list of days could not be used; reading it from datasets instead.", e);
+    }
+  }
+  return readAllPages<IndexRow>((a, b) => supabase!.from("datasets").select("id,outlet_key,date_iso,n_counts:data->>nCounts").order("id").range(a, b));
+}
 // The full days (datasets_light) are heavy: a page of 1000 took 9 to 10 seconds and the next one timed out with an HTTP 500 (code 57014,
 // the database cancels any statement that runs longer than about 8 seconds). So they are read in small pages, each one starting after the
 // last id of the page before (an offset gets slower the deeper it goes). Most pages of 150 take under a second, but a page that holds a few
@@ -65,6 +114,8 @@ const DAY_PAGE = 60;
 // How many months are read at the same time. Each read is small and the 8 second limit counts every statement on its own, so a few at once
 // is safe; more would only load the database harder.
 const PARALLEL_MONTHS = 2;
+// The short copy of a day (day_slim) is about 1 KB, so a month is a few requests of 1000 rows and a few months can be read at once.
+const PARALLEL_SLIM = 8;
 /** Splits a range of dates (YYYY-MM-DD) into calendar months, oldest first. */
 function monthParts(from: string, to: string): { from: string; to: string }[] {
   const parts: { from: string; to: string }[] = [];
@@ -148,14 +199,18 @@ type Ctx = {
   daysByOutlet: Record<string, number>;
   /** Loads the days inside a range that are saved but not loaded yet. Pages call this for the dates they show. */
   ensureRange: (span: DateSpan) => Promise<void>;
+  /** Reads the short copy of every day (day_slim) for the pages that draw only sales. Resolves false when it could not, and the page then reads the full days. */
+  ensureSlim: () => Promise<boolean>;
+  /** Reads the latest week of full days, each outlet's latest day and its latest counted day (once). For a page that works on a range of dates and not on every day. */
+  ensureLatest: () => Promise<void>;
+  /** Reads every saved day of one outlet (by its key), once. For a card that adds up all the days of the outlet. */
+  ensureOutlet: (ok: string) => Promise<void>;
   /** True while days are being fetched. */
   ranging: boolean;
   /** The short copy of every saved day that the Count & GRN page reads (day_summary). Only "ready" can be used in place of the full days. */
   daySummary: DaySummary;
   /** Reads the summary once (the page asks for it). Resolves when it is known whether the summary can be used. */
   ensureSummary: () => Promise<void>;
-  /** Builds the summary for every saved day: loads the full days once, writes the short rows, then reads the summary again. */
-  rebuildSummary: () => Promise<void>;
   handleFiles: (files: File[]) => Promise<void>;
   loadSample: () => void;
   clearAll: () => Promise<void>;
@@ -198,6 +253,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   // What is saved in Supabase, without the data: id to outlet key and day. Drives bounds, counts and which days to fetch.
   const indexRef = useRef<Map<string, { ok: string; iso: string }>>(new Map());
   const pending = useRef<Set<string>>(new Set());
+  // The days every page may need at once: the latest week, each outlet's latest day and latest counted day. Set when the index is read.
+  const latestPlan = useRef<{ inWindow: string[]; extras: string[] } | null>(null);
+  const latestRun = useRef<Promise<void> | null>(null);
   // Opens once the index is known (or known to be unavailable). A page that asks for a range before that waits here.
   const gate = useRef<{ promise: Promise<void>; open: () => void } | null>(null);
   if (!gate.current) {
@@ -265,7 +323,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const fetchNow = useCallback(
     async (ids: string[]): Promise<boolean> => {
       if (!supabase) return true;
-      const want = ids.filter((id) => !(id in storeRef.current) && !pending.current.has(id));
+      // A short copy (slim) of a day does not count as loaded: the full day replaces it.
+      const want = ids.filter((id) => (!(id in storeRef.current) || isSlim(storeRef.current[id])) && !pending.current.has(id));
       if (!want.length) return true;
       want.forEach((id) => pending.current.add(id));
       setRanging((n) => n + 1);
@@ -283,7 +342,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           rows.forEach((r) => {
             if (r.id === CL_ID) {
               if (r.data?.__cl) setChecklist(r.data.__cl);
-            } else if (r.data && HQ.isHqKey(r.data.ok) && !(r.id in next)) next[r.id] = r.data;
+            } else if (r.data && HQ.isHqKey(r.data.ok) && (!(r.id in next) || isSlim(next[r.id]))) next[r.id] = r.data;
           });
           commit(next);
         };
@@ -314,7 +373,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           };
           await Promise.all(Array.from({ length: Math.min(PARALLEL_MONTHS, parts.length) }, worker));
           // Every day the index lists must have arrived. If not, say so instead of showing figures that look complete.
-          const missing = want.filter((id) => !(id in storeRef.current)).length;
+          const missing = want.filter((id) => !(id in storeRef.current) || isSlim(storeRef.current[id])).length;
           if (missing) throw new Error(`${missing} of ${want.length} saved days did not arrive`);
         } else {
           const got: Row[] = [];
@@ -365,6 +424,162 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     [fetchDays],
   );
 
+  // The latest week of full days, each outlet's latest day and its latest counted day, and the checklist. A page that is opened first reads them at
+  // start; a page reached from a Sales page (which does not) asks for them here. It reads them once; later calls wait for the same read.
+  const ensureLatest = useCallback((): Promise<void> => {
+    if (latestRun.current) return latestRun.current;
+    const run = (async () => {
+      await gate.current!.promise;
+      const plan = latestPlan.current;
+      if (!plan) return;
+      await Promise.all([fetchDays(plan.inWindow), fetchDays(plan.extras)]);
+      await Promise.all([...inflight.current]);
+    })();
+    latestRun.current = run;
+    return run;
+  }, [fetchDays]);
+
+  // Every day of one outlet (about a year of one outlet, not of all 46). For the outlet card, which adds up all the days of its outlet. Read once for each outlet.
+  const outletRuns = useRef<Map<string, Promise<void>>>(new Map());
+  const ensureOutlet = useCallback(
+    (ok: string): Promise<void> => {
+      const hit = outletRuns.current.get(ok);
+      if (hit) return hit;
+      const run = (async () => {
+        if (!supabase || !ok) return;
+        await gate.current!.promise;
+        // Nothing to read when every day of the outlet is in already (a page that read every day).
+        let missing = 0;
+        indexRef.current.forEach((v, id) => {
+          if (v.ok === ok && (!(id in storeRef.current) || isSlim(storeRef.current[id]))) missing++;
+        });
+        if (!missing) return;
+        setRanging((n) => n + 1);
+        try {
+          type OutletRow = { id: string; data: Day | null };
+          const rows = await readDayPages<OutletRow>((after, limit) => {
+            const q = supabase!.from("datasets_light").select("id,data").eq("outlet_key", ok);
+            return (after === null ? q : q.gt("id", after)).order("id").limit(limit);
+          });
+          const merged: Store = { ...storeRef.current };
+          rows.forEach((r) => {
+            if (r.data && HQ.isHqKey(r.data.ok) && (!(r.id in merged) || isSlim(merged[r.id]))) merged[r.id] = r.data;
+          });
+          commit(merged);
+        } catch (e) {
+          outletRuns.current.delete(ok); // so the next ask tries again
+          reportError(e, { what: "load the days of this outlet from Supabase" });
+        } finally {
+          setRanging((n) => n - 1);
+        }
+      })();
+      outletRuns.current.set(ok, run);
+      return run;
+    },
+    [commit],
+  );
+
+  // Reads the short copy of every saved day (day_slim: no stock movement, no stock count) into the store, for the pages that draw only sales.
+  // A day already in the store (a full day) is kept. It is read once; a later call gets the same answer. It returns false when it could not
+  // read them all, and the page then goes back to reading the full days. A short day is marked _tier "slim": a full read replaces it, and it is never saved.
+  const slimRun = useRef<Promise<boolean> | null>(null);
+  const ensureSlim = useCallback((): Promise<boolean> => {
+    if (!supabase) return Promise.resolve(true);
+    if (slimRun.current) return slimRun.current;
+    const run = (async () => {
+      await gate.current!.promise;
+      const isos = [...indexRef.current.values()].map((v) => v.iso);
+      if (!isos.length) return true;
+      const from = isos.reduce((a, b) => (a < b ? a : b));
+      const to = isos.reduce((a, b) => (a > b ? a : b));
+      const parts = monthParts(from, to);
+      setRanging((n) => n + 1);
+      try {
+        type SlimRow = { id: string; data: Day | null; updated_at: string | null };
+        const keep = (r: SlimRow, into: Store) => !!r.data && HQ.isHqKey(r.data.ok) && !(r.id in into);
+        // The copy kept in this browser (see lib/slim-cache.ts): when it holds every day the index lists, only the days changed since it was made are read.
+        // Any doubt (no copy, a day missing, an error) and the days are read from Supabase as before, which also renews the copy.
+        const owner = userId ?? "";
+        const cached = await readSlimCache<Day>(owner);
+        if (cached.size) {
+          try {
+            const since = sinceOf(cached);
+            const changed = since
+              ? await readAllPages<SlimRow>((a, b) => supabase!.from("day_slim").select("id,data,updated_at").in("outlet_key", HQ_KEYS).gte("updated_at", since).order("id").range(a, b))
+              : [];
+            const fresh: CachedDay<Day>[] = changed.filter((r) => r.data && r.updated_at && HQ.isHqKey(r.data.ok)).map((r) => ({ id: r.id, data: r.data as Day, u: r.updated_at as string }));
+            const plan = mergeCached(cached, fresh, new Set(indexRef.current.keys()));
+            if (!plan.missing.length) {
+              const merged: Store = { ...storeRef.current };
+              let added = 0;
+              plan.rows.forEach((c, id) => {
+                if (!(id in merged)) {
+                  merged[id] = c.data;
+                  added++;
+                }
+              });
+              commit(merged);
+              advance(added);
+              void writeSlimCache(owner, fresh, { drop: plan.dropped });
+              return true;
+            }
+          } catch (e) {
+            console.error("slim cache", e); // falls through to reading every month
+          }
+        }
+        const fromSupabase: CachedDay<Day>[] = [];
+        let skipped = false;
+        let next = 0;
+        const worker = async () => {
+          for (;;) {
+            const part = parts[next++];
+            if (!part) return;
+            // A month whose days are all in the store already (full days from another page) is not read again.
+            let inMonth = 0;
+            let held = 0;
+            indexRef.current.forEach((v, id) => {
+              if (v.iso >= part.from && v.iso <= part.to) {
+                inMonth++;
+                if (id in storeRef.current) held++;
+              }
+            });
+            if (inMonth === held) {
+              skipped = true;
+              continue;
+            }
+            const rows = await readAllPages<SlimRow>((a, b) =>
+              supabase!.from("day_slim").select("id,data,updated_at").in("outlet_key", HQ_KEYS).gte("date_iso", part.from).lte("date_iso", part.to).order("id").range(a, b),
+            );
+            const merged: Store = { ...storeRef.current };
+            let added = 0;
+            rows.forEach((r) => {
+              if (r.data && r.updated_at && HQ.isHqKey(r.data.ok)) fromSupabase.push({ id: r.id, data: r.data, u: r.updated_at });
+              if (keep(r, merged)) {
+                merged[r.id] = r.data as Day;
+                added++;
+              }
+            });
+            commit(merged);
+            advance(added);
+          }
+        };
+        await Promise.all(Array.from({ length: Math.min(PARALLEL_SLIM, parts.length) }, worker));
+        // Every day the index lists must be here, as a full day or a short one. If not, the page reads the full days instead of showing a partial picture.
+        const missing = [...indexRef.current.keys()].filter((id) => !(id in storeRef.current)).length;
+        if (missing) throw new Error(`${missing} saved days are missing from the short copy`);
+        if (!skipped) void writeSlimCache(owner, fromSupabase, { replace: true }); // every day was read, so this is a complete copy
+        return true;
+      } catch (e) {
+        console.error("ensureSlim", e);
+        return false;
+      } finally {
+        setRanging((n) => n - 1);
+      }
+    })();
+    slimRun.current = run;
+    return run;
+  }, [commit, advance, userId]);
+
   // Compares the summary rows with the index of saved days and tells the pages what they can use.
   const publishSummary = useCallback(() => {
     if (!summaryLoaded.current) return;
@@ -412,29 +627,6 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return run;
   }, [publishSummary]);
 
-  const rebuildSummary = useCallback(async () => {
-    if (!supabase) return;
-    setRanging((n) => n + 1);
-    try {
-      await ensureRange(NO_SPAN); // every saved day is needed once, to work out its short row
-      const rows = Object.keys(storeRef.current)
-        .filter((k) => indexRef.current.has(k))
-        .map((k) => daySummaryRow(k, storeRef.current[k]))
-        .filter((r): r is SummaryRow => !!r);
-      for (let i = 0; i < rows.length; i += 500) {
-        const { error } = await withRetry(async () => await supabase!.from("day_summary").upsert(rows.slice(i, i + 500)), { failed: (r) => !!r.error });
-        if (error) throw error;
-      }
-      summaryRun.current = null;
-      await ensureSummary();
-      toast.success("Summary built", { description: `${rows.length.toLocaleString("en")} outlet days saved in the short table.` });
-    } catch (e) {
-      reportError(e, { what: "build the day summary", dialog: true });
-    } finally {
-      setRanging((n) => n - 1);
-    }
-  }, [ensureRange, ensureSummary]);
-
   /* cloud load once on mount: the index, then the latest month and the latest day of each outlet */
   useEffect(() => {
     if (!supabase) {
@@ -444,7 +636,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     let alive = true;
     (async () => {
       try {
-        const rows = await readAllPages<{ id: string; outlet_key: string | null; date_iso: string | null; n_counts: string | null }>((a, b) => supabase!.from("datasets").select("id,outlet_key,date_iso,n_counts:data->>nCounts").order("id").range(a, b));
+        const rows = await readIndex();
         if (!alive) return;
         const map = new Map<string, { ok: string; iso: string }>();
         const latest = new Map<string, { id: string; iso: string }>();
@@ -484,6 +676,17 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         // The latest week as one range, and a few single days: each outlet's latest day and its latest day with a stock count (so the
         // Outlets page and the Dashboard show the same outlets on every computer, whatever page was opened first) and anything saved without a date.
         const extras = [...new Set([...always, ...[...latest.values()].map((l) => l.id), ...[...latestCounted.values()].map((l) => l.id)])].filter((id) => !inWindow.includes(id));
+        latestPlan.current = { inWindow, extras }; // ensureLatest reads the same days later, for a page that needs them and was not the first one opened
+        // Opened on a page that draws only sales: it needs the short copy of every day and nothing else. The latest week of full days is not read now; any
+        // page that needs full days reads every full day through the data gate anyway. Only the checklist row and undated days (a few) are read, with the short copy.
+        if (isSlimPage(window.location.pathname)) {
+          const [ok] = await Promise.all([fetchDays(always), ensureSlim()]); // if the short copy fails, the data gate reads the full days instead
+          if (alive) {
+            setCloud(ok ? "synced" : "error");
+            setLoad((l) => ({ ...l, stage: "done" }));
+          }
+          return;
+        }
         const [a, b] = await Promise.all([fetchDays(inWindow), fetchDays(extras)]);
         const ok = a && b;
         if (alive) {
@@ -502,11 +705,19 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return () => {
       alive = false;
     };
-  }, [fetchDays, refreshIndex]);
+  }, [fetchDays, refreshIndex, ensureSlim]);
 
   // Saves the days to Supabase. Returns null when it worked, or the error so the caller can tell the person.
   const cloudSave = useCallback(async (s: Store, keys: Set<string>, onSaved?: (done: number, total: number) => void): Promise<unknown> => {
     if (!supabase) return null;
+    // A short copy of a day (no stock movement, no stock count) must never be saved: it would overwrite the full day. The database refuses it too.
+    const slimKey = [...keys].find((k) => isSlim(s[k]));
+    if (slimKey) {
+      const e = new Error(`Refused to save ${slimKey}: the day was not loaded in full. Reload the page and try again.`);
+      console.error("cloudSave", e);
+      setCloud("error");
+      return e;
+    }
     // A day is worth saving when it has POS sales, stock items, stock movement or platform figures. A ZEONIQ/POS upload has only
     // sales (no count or movement on that day yet), a Grab, Shopee, App or FoodPanda upload has no stock items, and a Stock Movement
     // upload has only movement — all must still be saved. Without the POS check, a day that carries only ZEONIQ sales for an outlet
@@ -519,7 +730,6 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       setCloud("loading");
-      let summaryOk = summaryTable.current !== "no";
       for (let i = 0; i < ks.length; i += 20) {
         // `counts` (every stock-count document's full item list) is only used at ingest time to derive items/nCounts/openDoc/
         // closeDoc, which are stored separately and read instead, so it is dropped here to keep the row small. The datasets_light
@@ -527,21 +737,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         const rows = ks.slice(i, i + 20).map((k) => ({ id: k, outlet: s[k].outlet, outlet_key: s[k].ok, date: s[k].date, date_iso: toIsoDate(s[k].date) || null, data: { ...s[k], counts: {} } }));
         const { error } = await supabase.from("datasets").upsert(rows);
         if (error) throw error;
-        // The short rows of the same days are kept in step. If that fails the save itself still counts; the summary is marked out of date
-        // and the Count & GRN page goes back to reading the full days until it is built again.
-        if (summaryOk) {
-          const sums = ks.slice(i, i + 20).map((k) => daySummaryRow(k, s[k])).filter((r): r is SummaryRow => !!r);
-          if (sums.length) {
-            const { error: se } = await supabase.from("day_summary").upsert(sums);
-            if (se) {
-              summaryOk = false;
-              if (isMissingTable(se)) summaryTable.current = "no";
-              else console.error("day_summary upsert", se);
-            } else {
-              sums.forEach((r) => summaryMap.current.set(r.id, r));
-            }
-          }
-        }
+        // The short rows of the same days (day_summary) are kept in step by the database, in the same transaction as the save (trigger datasets_sync_day_summary).
+        // Only the copy in memory is brought up to date here, so the Count & GRN page shows the new days at once.
+        ks.slice(i, i + 20).forEach((k) => {
+          const r = daySummaryRow(k, s[k]);
+          if (r) summaryMap.current.set(r.id, r);
+        });
         // The GRN cross-check rows of the same days are kept in step too. This never fails the save (see grn-check-db.ts).
         await saveGrnChecks(ks.slice(i, i + 20).map((k): [string, Day] => [k, s[k]]));
         onSaved?.(Math.min(i + 20, ks.length), ks.length);
@@ -551,10 +752,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         if (iso) indexRef.current.set(k, { ok: s[k].ok, iso });
       });
       refreshIndex();
-      if (summaryLoaded.current) {
-        if (summaryOk) publishSummary();
-        else setDaySummary((d) => (d.status === "ready" ? { ...d, status: "incomplete" } : d));
-      }
+      if (summaryLoaded.current) publishSummary();
       setCloud("saved");
       setTimeout(() => setCloud("synced"), 1500);
       return null;
@@ -590,24 +788,50 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       }
       busy.current = true;
       const total = files.length;
-      // A file adds to a day that may already be saved (stock count after sales, say). Load every saved day first, so the day
-      // is never saved over with only part of what it had.
+      // A file adds to a day that may already be saved (stock count after sales, say), so the day must be loaded in full before it is merged and saved,
+      // or it would be saved over with only part of what it had. Only the days the files touch are loaded (plus two weeks either side, for the anomaly
+      // check): the files are read once into a copy of the store to find them (quiet: nothing is shown or kept from that pass), then read again for real.
+      // If that does not work, every saved day is loaded first, as before.
       setProgress({ done: 0, total, name: "Checking the days already saved", stage: "reading" });
-      await ensureRange(NO_SPAN);
-      const draft: Store = structuredClone(storeRef.current);
-      const names = structuredClone(fileNames) as Record<Kind, string[]>;
-      const cl: Checklist = structuredClone(checklist);
-      const grn: string[] = [];
-      const touched = new Set<string>();
-      const failed: DialogItem[] = [];
-      const reads: FileRead[] = []; // every file in the order chosen, for the result dialog
-      const notes: DialogItem[] = []; // things worth a look in files that were read fine, such as stores that matched no outlet
-      let clNew = false;
-      try {
+      type Sinks = { names: Record<Kind, string[]>; cl: Checklist; grn: string[]; touched: Set<string>; failed: DialogItem[]; reads: FileRead[]; notes: DialogItem[]; clNew: boolean };
+      const newSinks = (): Sinks => ({
+        names: structuredClone(fileNames) as Record<Kind, string[]>,
+        cl: structuredClone(checklist),
+        grn: [],
+        touched: new Set<string>(),
+        failed: [],
+        reads: [], // every file in the order chosen, for the result dialog
+        notes: [], // things worth a look in files that were read fine, such as stores that matched no outlet
+        clNew: false,
+      });
+      // The saved days to read in full: the touched days, and for each outlet the days within two weeks of the dates touched.
+      const idsToRead = (touchedKeys: Set<string>): string[] => {
+        const range = new Map<string, { from: string; to: string }>();
+        touchedKeys.forEach((k) => {
+          const bar = k.indexOf("|");
+          const iso = bar > 0 ? toIsoDate(k.slice(bar + 1)) : "";
+          if (!iso) return;
+          const ok = k.slice(0, bar);
+          const r = range.get(ok);
+          if (!r) range.set(ok, { from: iso, to: iso });
+          else {
+            if (iso < r.from) r.from = iso;
+            if (iso > r.to) r.to = iso;
+          }
+        });
+        const ids: string[] = [];
+        indexRef.current.forEach((v, id) => {
+          const r = range.get(v.ok);
+          if (r && v.iso >= addDaysIso(r.from, -14) && v.iso <= addDaysIso(r.to, 14)) ids.push(id);
+        });
+        return ids;
+      };
+      const readFiles = async (draft: Store, S: Sinks, quiet: boolean) => {
+        const { names, cl, grn, touched, failed, reads, notes } = S;
         for (let i = 0; i < total; i++) {
           const f = files[i];
-          setStatus(`Parsing ${i + 1} of ${total}: ${f.name}…`);
-          setProgress({ done: i, total, name: f.name, stage: "reading" });
+          if (!quiet) setStatus(`Parsing ${i + 1} of ${total}: ${f.name}…`);
+          if (!quiet) setProgress({ done: i, total, name: f.name, stage: "reading" });
           const big = f.size > BIG_FILE_BYTES;
           // A big file is parsed on the main thread, so give the progress ring a beat to paint before the tab stalls on it.
           await new Promise((r) => setTimeout(r, big ? 60 : 0));
@@ -672,7 +896,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
                     failed.push({ name: f.name, detail: "The file was recognised as a checklist report, but no checklist rows could be read from it." });
                     continue;
                   }
-                  clNew = true;
+                  S.clNew = true;
                   read.kind = "Checklist";
                 } else {
                   failed.push({ name: f.name, detail: "This file was not recognised as a Zeoniq, Codemax, TreeAMS, Grab or Shopee export. Check that it is the right report." });
@@ -709,6 +933,35 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
             if (!d.files.includes(f.name)) d.files.push(f.name);
           }
         }
+      };
+      let draft: Store = storeRef.current;
+      let S: Sinks = newSinks();
+      try {
+        let loadedAll = false;
+        try {
+          const dry = newSinks();
+          await readFiles(structuredClone(storeRef.current), dry, true);
+          const ok = await fetchDays(idsToRead(dry.touched));
+          await Promise.all([...inflight.current]);
+          if (!ok) throw new Error("some of the days the files touch could not be read");
+        } catch (e) {
+          console.error("upload: reading only the touched days failed, loading every saved day", e);
+          await ensureRange(NO_SPAN);
+          loadedAll = true;
+        }
+        draft = structuredClone(storeRef.current);
+        S = newSinks();
+        await readFiles(draft, S, false);
+        // A day that a file touched must be a full day by now. If one is still a short copy, load every saved day and read the files again.
+        if (!loadedAll && [...S.touched].some((k) => isSlim(draft[k]))) {
+          console.error("upload: a touched day was still a short copy, loading every saved day");
+          await ensureRange(NO_SPAN);
+          draft = structuredClone(storeRef.current);
+          S = newSinks();
+          await readFiles(draft, S, false);
+        }
+        const { names, cl, grn, touched, failed, reads, notes } = S;
+        const clNew = S.clNew;
         const ok = total - failed.length;
         const now = new Date().toISOString();
         touched.forEach((key) => {
@@ -775,7 +1028,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         setProgress(null);
       }
     },
-    [fileNames, checklist, who, commit, cloudSave, saveChecklist, ensureRange],
+    [fileNames, checklist, who, commit, cloudSave, saveChecklist, ensureRange, fetchDays],
   );
 
   const deleteDay = useCallback(
@@ -794,11 +1047,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           .update({ status: "approved", resolved_by: userId, resolved_at: new Date().toISOString() })
           .eq("dataset_id", key)
           .eq("status", "pending");
-        if (summaryTable.current !== "no") {
-          const { error: se } = await supabase.from("day_summary").delete().eq("id", key);
-          if (se && !isMissingTable(se)) console.error("day_summary delete", se);
-          else summaryMap.current.delete(key);
-        }
+        summaryMap.current.delete(key); // the database removes the short row with the day (trigger datasets_sync_day_summary)
         await deleteGrnChecks(key);
       }
       indexRef.current.delete(key);
@@ -875,7 +1124,6 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     setRequests([]);
     if (supabase) {
       const { error } = await supabase.from("datasets").delete().neq("id", "__none__");
-      if (!error && summaryTable.current !== "no") await supabase.from("day_summary").delete().neq("id", "__none__");
       if (!error) await clearGrnChecks();
       summaryMap.current = new Map();
       publishSummary();
@@ -904,8 +1152,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const shopeeInvoices = useShopeeInvoices();
   const salesVer = useMemo(() => setRealSales(store, shopeeInvoices.rows), [store, shopeeInvoices.rows]);
   const value = useMemo<Ctx>(
-    () => ({ load, salesVer, store, curO, curD, cur, setOutlet, setDate: setCurD, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, hidden, ensureRange, ranging: ranging > 0, daySummary, ensureSummary, rebuildSummary, handleFiles, loadSample, clearAll, openCode, setOpenCode, checklist, requests, deleteDay, requestDelete, rejectRequest }),
-    [load, salesVer, store, curO, curD, cur, setOutlet, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, hidden, ensureRange, ranging, daySummary, ensureSummary, rebuildSummary, handleFiles, loadSample, clearAll, openCode, checklist, requests, deleteDay, requestDelete, rejectRequest],
+    () => ({ load, salesVer, store, curO, curD, cur, setOutlet, setDate: setCurD, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, hidden, ensureRange, ensureSlim, ensureLatest, ensureOutlet, ranging: ranging > 0, daySummary, ensureSummary, handleFiles, loadSample, clearAll, openCode, setOpenCode, checklist, requests, deleteDay, requestDelete, rejectRequest }),
+    [load, salesVer, store, curO, curD, cur, setOutlet, grnDocs, fileNames, cloud, status, progress, bounds, daysByOutlet, hidden, ensureRange, ensureSlim, ensureLatest, ensureOutlet, ranging, daySummary, ensureSummary, handleFiles, loadSample, clearAll, openCode, checklist, requests, deleteDay, requestDelete, rejectRequest],
   );
   return <DataCtx.Provider value={value}>{children}</DataCtx.Provider>;
 }

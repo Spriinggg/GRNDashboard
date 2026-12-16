@@ -2,7 +2,10 @@
 
 import { Legend } from "@/components/chart-kit";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { LoadRing } from "@/components/load-ring";
+import { PageSkeleton } from "@/components/page-skeleton";
+import { useAppliedSpan } from "@/hooks/use-applied-span";
 import { useData } from "@/components/data-provider";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import type { DatePreset } from "@/components/date-range-filter";
@@ -78,8 +81,20 @@ function PatternMark({ p }: { p: Pattern }) {
 }
 
 export default function FoodVariance() {
-  const { store, grnDocs, bounds, ensureRange } = useData();
-  const [span, setSpan] = useState<DateSpan>(todaySpan);
+  const { store, grnDocs, bounds, ensureRange, ensureSummary, daySummary, load } = useData();
+  // `want` is the dates picked; `span` is the dates drawn, which change once the days of those dates have arrived (see hooks/use-applied-span.ts).
+  const [want, setSpan] = useState<DateSpan>(todaySpan);
+  // The days of the dates, of the dates before them (for the change) and two weeks either side, so a count that is undone by another just outside the dates is still found.
+  // The short day summary is read too: the coverage table needs each outlet's last stock count, which may be outside the dates.
+  const loadSpan = useCallback(
+    async (w: DateSpan) => {
+      const before = previousSpan(w);
+      const from = before ? before.from : w.from;
+      await Promise.all([ensureSummary(), ensureRange({ from: from ? addDaysIso(from, -14) : "", to: w.to ? addDaysIso(w.to, 14) : "" })]);
+    },
+    [ensureRange, ensureSummary],
+  );
+  const { span, ready, busy } = useAppliedSpan(want, loadSpan);
   const [dow, setDow] = useState<Dow>("all");
   const [region, setRegion] = useState<"all" | Region>("all");
   const [cat, setCat] = useState("all");
@@ -92,12 +107,6 @@ export default function FoodVariance() {
   const [tsize, setTsize] = useState<TSize>("all");
 
   const prevSpan = useMemo(() => previousSpan(span), [span]);
-  // Days older than the first week load when their dates are asked for. The days before the dates are loaded too, for the comparison.
-  useEffect(() => {
-    // Two weeks either side too, so a count that is undone by another just outside the dates is still found.
-    const from = prevSpan ? prevSpan.from : span.from;
-    void ensureRange({ from: from ? addDaysIso(from, -14) : "", to: span.to ? addDaysIso(span.to, 14) : "" });
-  }, [ensureRange, span, prevSpan]);
 
   const rows = useMemo(() => dayRows(store, grnDocs), [store, grnDocs]);
   // Counts that look like data entry mistakes are flagged. They always stay in the data and in every figure; nothing is hidden or removed.
@@ -130,10 +139,13 @@ export default function FoodVariance() {
   const base = useMemo(() => grid.cells.filter((c) => keepCell(grid, c)), [grid, region, cat, needle]); // eslint-disable-line react-hooks/exhaustive-deps
   const focus = useMemo(() => base.filter((c) => inSel(grid, c)), [base, grid, selO, selI]); // eslint-disable-line react-hooks/exhaustive-deps
   // All 46 HQ outlets, whether or not they have a stock count in these dates. The region and search above narrow the list too.
+  // Every saved day counts here (each outlet's last stock count may be outside the dates), so it is read from the short day summary when that is complete,
+  // and from the loaded days otherwise.
+  const coverageRows = useMemo(() => (daySummary.status === "ready" ? daySummary.rows.map((r) => ({ ok: r.outlet_key, iso: r.date_iso, counted: r.counted })) : rows.map((r) => ({ ok: r.ok, iso: r.iso, counted: r.counted }))), [daySummary, rows]);
   const coverage = useMemo(() => {
-    const list = coverageOf(outletLocations, rows.map((r) => ({ ok: r.ok, iso: r.iso, counted: r.counted })), { inSpan: (iso) => inFilter(iso, span, dow), waiting: WAITING_OUTLETS });
+    const list = coverageOf(outletLocations, coverageRows, { inSpan: (iso) => inFilter(iso, span, dow), waiting: WAITING_OUTLETS });
     return list.filter((c) => (region === "all" || c.region === region) && (!needle || `${c.name} ${c.area}`.toLowerCase().includes(needle)));
-  }, [rows, span, dow, region, needle]);
+  }, [coverageRows, span, dow, region, needle]);
   const prevShort = useMemo(() => (prevGrid ? prevGrid.cells.filter((c) => keepCell(prevGrid, c) && inSel(prevGrid, c)).reduce((s, c) => s + c.short, 0) : 0), [prevGrid, region, cat, needle, selO, selI]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selOi = selO === null ? -1 : grid.outlets.findIndex((o) => o.ok === selO);
@@ -293,6 +305,9 @@ export default function FoodVariance() {
   const presets: DatePreset[] = datePresets();
   const catOptions = [{ value: "all", label: "All" }, ...[...new Set(grid.items.map((it) => it.cat))].sort().map((c) => ({ value: c, label: cap(c) }))];
 
+  // The first time, wait for the days of the dates, so nothing is drawn from half the days.
+  if (!ready) return <PageSkeleton load={load} />;
+
   const header = (
     <>
       <PageHeader title="Food variance" subtitle={<span className="text-base">What the count found against what the system expects, across the outlets. Click an outlet or an item to look at it.</span>} />
@@ -304,7 +319,7 @@ export default function FoodVariance() {
       active={[
         ...(selO !== null ? [{ key: "so", label: `Outlet: ${selOName}`, onClear: () => setSelO(null) }] : []),
         ...(selI !== null ? [{ key: "si", label: `Item: ${selIName}`, onClear: () => setSelI(null) }] : []),
-        ...(!isOpen(span) ? [{ key: "span", label: `Days: ${spanText(span)}`, onClear: () => setSpan(NO_SPAN) }] : []),
+        ...(!isOpen(want) ? [{ key: "span", label: `Days: ${spanText(want)}`, onClear: () => setSpan(NO_SPAN) }] : []),
         ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
         ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
         ...(cat !== "all" ? [{ key: "cat", label: `Category: ${cap(cat)}`, onClear: () => setCat("all") }] : []),
@@ -314,7 +329,13 @@ export default function FoodVariance() {
       summary={`${scope} · ${periodLabel} · ${focus.length} outlet and item pairs counted`}
     >
       <FilterSearch value={q} onChange={setQ} placeholder="Search outlets or items" />
-      <DateRangeFilter label="Days" value={span} onChange={setSpan} min={min} max={max} dow={dow} onDowChange={setDow} presets={presets} />
+      <DateRangeFilter label="Days" value={want} onChange={setSpan} min={min} max={max} dow={dow} onDowChange={setDow} presets={presets} />
+      {busy ? (
+        <span role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-muted-foreground">
+          <LoadRing value={null} size={16} />
+          Loading the days for these dates…
+        </span>
+      ) : null}
       <FilterSelect boxed label="Region" value={region} onChange={(v) => setRegion(v as "all" | Region)} options={[{ value: "all", label: "All regions" }, ...(Object.keys(REGION_LABEL) as Region[]).map((r) => ({ value: r, label: REGION_LABEL[r] }))]} />
       <FilterSelect boxed label="Category" value={cat} onChange={setCat} options={catOptions} />
     </FilterBar>

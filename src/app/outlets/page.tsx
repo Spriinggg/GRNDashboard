@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { LoadRing } from "@/components/load-ring";
+import { PageSkeleton } from "@/components/page-skeleton";
+import { useAppliedSpan } from "@/hooks/use-applied-span";
 import { useData } from "@/components/data-provider";
 import { DateRangeFilter, type DatePreset } from "@/components/date-range-filter";
 import { FilterSelect } from "@/components/filter-select";
@@ -29,11 +32,21 @@ const ST_LABEL: Record<string, string> = { all: "All", crit: "Critical", warn: "
 const ST_RANK: Record<OutletStatus, number> = { crit: 0, warn: 1, good: 2, none: 3 };
 
 export default function Outlets() {
-  const { store, daysByOutlet, bounds, ensureRange } = useData();
-  // Until a date is chosen, the 30 days that end on the newest saved day.
+  const { store, daysByOutlet, bounds, ensureRange, ensureLatest, load } = useData();
+  // Until a date is chosen, the 30 days that end on the newest saved day. `span` is what the person picked, `wantSp` the dates that means, and `sp` the dates
+  // drawn: they change to `wantSp` once the days of those dates have arrived (hooks/use-applied-span.ts), so nothing is drawn from half the days.
   const [span, setSpan] = useState<DateSpan | null>(null);
   const latest = bounds?.max ?? todayIso();
-  const sp: DateSpan = span ?? { from: addDaysIso(latest, -29), to: latest };
+  const wantSp = useMemo<DateSpan>(() => span ?? { from: addDaysIso(latest, -29), to: latest }, [span, latest]);
+  // The latest week, each outlet's latest day and its latest counted day come first: the header and the "Latest counted day" button name the newest counted day.
+  const loadSpan = useCallback(
+    async (w: DateSpan) => {
+      await ensureLatest();
+      await ensureRange(w);
+    },
+    [ensureLatest, ensureRange],
+  );
+  const { span: sp, ready, busy } = useAppliedSpan(wantSp, loadSpan);
   const [dow, setDow] = useState<Dow>("all");
   const [query, setQuery] = useState("");
   const [st, setSt] = useState("all");
@@ -42,11 +55,6 @@ export default function Outlets() {
   const clearPick = useCallback(() => setPicked("all"), []);
   // The outlet whose card is open. A pin or a row opens it, and Escape closes it.
   const [cardName, setCardName] = useState<string | null>(null);
-
-  // Days older than the first week load when their dates are asked for.
-  useEffect(() => {
-    void ensureRange(sp);
-  }, [ensureRange, sp.from, sp.to]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const all = useMemo(() => outletRows(store, daysByOutlet, sp, dow), [store, daysByOutlet, sp.from, sp.to, dow]); // eslint-disable-line react-hooks/exhaustive-deps
   // The newest day with a stock count in the whole store, offered as a quick button.
@@ -127,6 +135,9 @@ export default function Outlets() {
     setPicked("all");
   };
 
+  // The first time, wait for the days of the dates, so nothing is drawn from half the days.
+  if (!ready) return <PageSkeleton load={load} />;
+
   return (
     <>
       <PageHeader title="Outlets" subtitle={`${all.length} HQ outlets ·${withData.length} with data${newest ? ` · latest count ${fmtD(newest.split("-").reverse().join("/"))}` : ""}`} />
@@ -168,7 +179,7 @@ export default function Outlets() {
 
       <FilterBar
         active={[
-          ...(span !== null ? [{ key: "span", label: `Days: ${spanText(sp)}`, onClear: () => setSpan(null) }] : []),
+          ...(span !== null ? [{ key: "span", label: `Days: ${spanText(wantSp)}`, onClear: () => setSpan(null) }] : []),
           ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
           ...(st !== "all" ? [{ key: "st", label: `Status: ${ST_LABEL[st]}`, onClear: () => setSt("all") }] : []),
           ...(region !== "all" ? [{ key: "region", label: `Area: ${REGION_LABEL[region as keyof typeof REGION_LABEL]}`, onClear: () => setRegion("all") }] : []),
@@ -178,7 +189,13 @@ export default function Outlets() {
         onClearAll={clearAll}
       >
         <FilterSearch value={query} onChange={setQuery} placeholder="Search outlets" />
-        <DateRangeFilter label="Days" value={sp} onChange={setSpan} min={dates.min} max={dates.max} dow={dow} onDowChange={setDow} presets={presets} />
+        <DateRangeFilter label="Days" value={wantSp} onChange={setSpan} min={dates.min} max={dates.max} dow={dow} onDowChange={setDow} presets={presets} />
+        {busy ? (
+          <span role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-muted-foreground">
+            <LoadRing value={null} size={16} />
+            Loading the days for these dates…
+          </span>
+        ) : null}
         <FilterSelect
           boxed
           label="Status"

@@ -1,4 +1,4 @@
--- Run on the grn-dashboard project on 14 December 2026, after 20261214_item_sales_staging_lean.sql.
+-- Run on the grn-dashboard project on 14 December 2026, after 20261214055637_item_sales_staging_lean.sql.
 -- That file (unlogged + autovacuum setting) did not stop the growth: after 54 more files the two staging tables were 25 MB again, nearly all of it
 -- the primary-key indexes. Every file inserts its pairs in random order and deletes them again; the index pages split and are never given back,
 -- whatever autovacuum does. The staging tables are tiny (a few thousand rows that live for a few seconds), so they do not need an index at all:

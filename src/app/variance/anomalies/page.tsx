@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
 import { Legend, X_H, axis, box, compact, dm, formatRm as rm, qty, signed, xTitle, yTitle } from "@/components/chart-kit";
 import { useData } from "@/components/data-provider";
@@ -10,7 +10,9 @@ import { FilterSelect } from "@/components/filter-select";
 import type { SelectOption } from "@/components/filter-select";
 import { ItemTimeline } from "@/components/item-timeline";
 import { Kpis } from "@/components/kpi-strip";
+import { LoadRing } from "@/components/load-ring";
 import { LoadingDays } from "@/components/loading-days";
+import { PageSkeleton } from "@/components/page-skeleton";
 import { PageHeader } from "@/components/page-header";
 import { FilterBar, FilterSearch } from "@/components/sales-ui";
 import { SortHead, TablePagination } from "@/components/table-parts";
@@ -19,6 +21,7 @@ import type { GroupRow } from "@/components/anomaly-charts";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
+import { useAppliedSpan } from "@/hooks/use-applied-span";
 import { useTableView } from "@/hooks/use-table-view";
 import { anomalyKey, countLinesOf } from "@/lib/anomaly-lines";
 import { REASONS, detectAnomalies, reasonLabel, reasonShort } from "@/lib/anomaly-detect";
@@ -26,8 +29,8 @@ import type { Anomaly, Reason } from "@/lib/anomaly-detect";
 import { byPeriod, chooseUnit, groupTop, periodKey, periodLabel, summarize } from "@/lib/anomaly-stats";
 import { HQ } from "@/lib/hq-outlets";
 import { NO_SPAN, datePresets, dowText, formatDate, fromIso, inFilter, isOpen, spanText, todaySpan } from "@/lib/date-span";
-import type { Dow } from "@/lib/date-span";
-import { todayIso } from "@/lib/today";
+import type { DateSpan, Dow } from "@/lib/date-span";
+import { addDaysIso, todayIso } from "@/lib/today";
 import { cn } from "@/lib/utils";
 
 const qtyTick = (v: number) => (v >= 1000 ? compact(v) : String(+v.toPrecision(2)));
@@ -42,8 +45,15 @@ const DIR_OPTIONS: SelectOption<Dir>[] = [
 // A flagged count is one that looks like a data entry mistake (see lib/anomaly-detect). This page looks at all of them: how many, how big, where
 // and when, which rule flagged them, and what the item looked like around each one. Nothing here changes the data.
 export default function AnomalyVariance() {
-  const { store } = useData();
-  const [span, setSpan] = useState(todaySpan);
+  const { store, ensureRange, load } = useData();
+  // `want` is the dates picked; `span` is the dates drawn, which change once the days of those dates have arrived (see hooks/use-applied-span.ts).
+  const [want, setSpan] = useState<DateSpan>(todaySpan);
+  // The days of the dates and two weeks either side, so a count that is undone by another just outside the dates (the "reversal" rule looks 14 days) is still found.
+  const loadSpan = useCallback(
+    (w: DateSpan) => ensureRange({ from: w.from ? addDaysIso(w.from, -14) : "", to: w.to ? addDaysIso(w.to, 14) : "" }),
+    [ensureRange],
+  );
+  const { span, ready, busy } = useAppliedSpan(want, loadSpan);
   const [dow, setDow] = useState<Dow>("all");
   const [q, setQ] = useState("");
   const [dir, setDir] = useState<Dir>("all");
@@ -199,11 +209,14 @@ export default function AnomalyVariance() {
     ...(selI !== null ? [{ key: "i", label: `Item: ${itemName}`, onClear: () => setSelI(null) }] : []),
     ...(selR !== null ? [{ key: "r", label: `Rule: ${reasonLabel(selR)}`, onClear: () => setSelR(null) }] : []),
     ...(selP !== null ? [{ key: "p", label: `${unit === "month" ? "Month" : unit === "week" ? "Week" : "Day"}: ${periodLabel(selP, unit)}`, onClear: () => setSelP(null) }] : []),
-    ...(!isOpen(span) ? [{ key: "span", label: `Days: ${spanText(span)}`, onClear: () => setSpan(NO_SPAN) }] : []),
+    ...(!isOpen(want) ? [{ key: "span", label: `Days: ${spanText(want)}`, onClear: () => setSpan(NO_SPAN) }] : []),
     ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
     ...(dir !== "all" ? [{ key: "dir", label: dir === "short" ? "Short only" : "Over only", onClear: () => setDir("all") }] : []),
     ...(q ? [{ key: "q", label: `Search: “${q}”`, onClear: () => setQ("") }] : []),
   ];
+
+  // The first time, wait for the days of the dates, so nothing is drawn from half the days.
+  if (!ready) return <PageSkeleton load={load} />;
 
   const header = (
     <>
@@ -215,7 +228,13 @@ export default function AnomalyVariance() {
   const filters = (
     <FilterBar active={chips} onClearAll={reset} summary={`${inScope.length} flagged ${inScope.length === 1 ? "count" : "counts"} · ${periodText} · ${HQ.hqCount} HQ outlets`}>
       <FilterSearch value={q} onChange={setQ} placeholder="Search outlet, item or rule" />
-      <DateRangeFilter label="Days" value={span} onChange={setSpan} min={new Date(2026, 0, 1)} max={fromIso(isoMax)} dow={dow} onDowChange={setDow} presets={presets} />
+      <DateRangeFilter label="Days" value={want} onChange={setSpan} min={new Date(2026, 0, 1)} max={fromIso(isoMax)} dow={dow} onDowChange={setDow} presets={presets} />
+      {busy ? (
+        <span role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-muted-foreground">
+          <LoadRing value={null} size={16} />
+          Loading the days for these dates…
+        </span>
+      ) : null}
       <FilterSelect boxed label="Outlet" value={selO ?? ANY} onChange={(v) => setSelO(v === ANY ? null : v)} options={outletOptions} />
       <FilterSelect boxed label="Direction" value={dir} onChange={setDir} options={DIR_OPTIONS} />
     </FilterBar>

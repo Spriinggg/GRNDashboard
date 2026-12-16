@@ -185,8 +185,8 @@ Answer to open question 2: to switch the page without changing its figures, the 
 
 Files, both in `supabase/migrations/` and marked "NOT YET RUN":
 
-- `20261214_create_item_sales.sql`: 9 tables, 7 functions, row level security and grants.
-- `20261214_seed_item_catalog.sql`: the 639 menu items of the old `item-sales.json` (names and categories only, no figures).
+- `20261214035644_create_item_sales.sql`: 9 tables, 7 functions, row level security and grants.
+- `20261214035740_seed_item_catalog.sql`: the 639 menu items of the old `item-sales.json` (names and categories only, no figures).
 
 Changes from section 3, from what Gate 0 showed:
 
@@ -284,7 +284,7 @@ Size: the item tables for one month are small (daily 2.4 MB, monthly 2.6 MB, pai
 
 ### 10.6 Staging tables made lean (14 December 2026)
 
-Problem: after one month of files the two staging tables were 16 MB, nearly all index space left by inserting and deleting the pairs of every file (about 2,400 live rows, 21,000 dead). Fix, run on Supabase as `item_sales_staging_lean` (file `20261214_item_sales_staging_lean.sql`, and the same in the create file for a fresh run): the two tables are UNLOGGED (staging rows are not needed after a crash, a stopped upload sends its pairs again) and have their own autovacuum setting (clean after 200 dead rows, not after 20 percent of a table that is almost always empty).
+Problem: after one month of files the two staging tables were 16 MB, nearly all index space left by inserting and deleting the pairs of every file (about 2,400 live rows, 21,000 dead). Fix, run on Supabase as `item_sales_staging_lean` (file `20261214055637_item_sales_staging_lean.sql`, and the same in the create file for a fresh run): the two tables are UNLOGGED (staging rows are not needed after a crash, a stopped upload sends its pairs again) and have their own autovacuum setting (clean after 200 dead rows, not after 20 percent of a table that is almost always empty).
 
 Checked: both tables are unlogged with the setting, still have row level security and 4 policies each, anonymous has no access; a rolled-back test through `stage_item_pairs` (a chunk sent twice) and `commit_item_pairs` (second commit refused) worked; the real data is unchanged (48 files, same bills and pairs). Tested on the local copy first (29 checks pass).
 
@@ -294,7 +294,7 @@ Not yet measured: the size after the next batch of files. Watch the two tables (
 
 October (54 files, uploaded in four batches on port 3000) was checked against a simulation of the same files run after the saved November (all 102 files in order, 0 blocked): 1,333 new outlet-days, 69,099 bills (26 continued across files, counted once), RM 2,970,722.06 net, 68,825 bills for the pairs. Supabase after the upload: 102 files saved with pairs done, none pending or blocked; 2,623 outlet-days (1,290 + 1,333), 128,274 bills (59,175 + 69,099), RM 5,592,219.17 net (the same in the daily and the monthly table), pair total 127,723 (58,898 + 68,825). Everything matches.
 
-The staging fix of 10.6 (unlogged + autovacuum setting) did not hold: after the 54 files the two staging tables were 25 MB again (26,095 dead rows, almost all of it the primary-key indexes; autovacuum had run). The database went from 258 to 291 MB. Cause: each file inserts its pairs in random key order and deletes them again, the index pages split and are never given back. Fix: the staging tables are tiny and short-lived, so they have no primary key or index now (`20261214_item_sales_staging_no_index.sql`, also in the create file); the chunk is deleted before it is inserted again so no duplicates are possible; they were truncated. Tested on the local copy and run on Supabase; the real data is unchanged, security unchanged, a rolled-back stage and commit test works (a pair sent as [a,b] and [b,a] adds up).
+The staging fix of 10.6 (unlogged + autovacuum setting) did not hold: after the 54 files the two staging tables were 25 MB again (26,095 dead rows, almost all of it the primary-key indexes; autovacuum had run). The database went from 258 to 291 MB. Cause: each file inserts its pairs in random key order and deletes them again, the index pages split and are never given back. Fix: the staging tables are tiny and short-lived, so they have no primary key or index now (`20261214060615_item_sales_staging_no_index.sql`, also in the create file); the chunk is deleted before it is inserted again so no duplicates are possible; they were truncated. Tested on the local copy and run on Supabase; the real data is unchanged, security unchanged, a rolled-back stage and commit test works (a pair sent as [a,b] and [b,a] adds up).
 
 To check: the size of the two staging tables after the next month; if they still grow, drop the staging step and send each file's pairs in one call. The size of the item tables after two months: daily 5.0 MB, monthly 5.3 MB, pairs 4.0 MB (15,694 pairs).
 
@@ -325,7 +325,7 @@ Staging note: the no-index version kept the staging tables small only after they
 
 ## 12. Gate 4: the Item sales page reads Supabase (14 December 2026)
 
-What was built (migration `20261215_item_sales_baskets.sql`, run on Supabase; tested on the local copy first):
+What was built (migration `20261214075522_item_sales_baskets.sql`, run on Supabase; tested on the local copy first):
 
 - The old basket file also carried, for each item, the items on a bill with it (`i`) and the net of such a bill (`v`), and for each month the bills, the items on a bill and the net of a bill. These sums can only be made while a file is read, so the upload now computes them (`prepareItemFile` returns `basket`; the parser keeps the net of each SKU on a bill) and adds them with `add_basket_stats`, once for each file (`item_files.stats_done`). New: columns `item_bills.size_sum` and `net_sum`, table `item_basket_month`, functions `add_basket_stats` and `item_baskets_page` (the whole basket card in one call, in the shape of the old JSON). Items on a bill leave out add-ons and combo names, as the old page said; the net of a bill is the net of its counted items.
 - Backfill: the sums for the 602 saved files were computed from the receipts with the same code and added once (621 items; control totals checked in Supabase: size sum 9,742,024 and net sum RM 134,048,812.81, 11 months, bills 810,036 = the pair total), all 602 files marked `stats_done`.

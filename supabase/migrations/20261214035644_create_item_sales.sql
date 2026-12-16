@@ -1,6 +1,6 @@
 -- Run on the grn-dashboard project on 14 December 2026 (after the owner's go-ahead). Gate 1 of ITEM_SALES_PLAN.md.
--- (The functions were first created without `set search_path`; the Supabase advisor flagged that, so 20261214_item_sales_function_search_path.sql
--- added it. The two staging tables were first logged and without an autovacuum setting: 20261214_item_sales_staging_lean.sql changed that. This file
+-- (The functions were first created without `set search_path`; the Supabase advisor flagged that, so 20261214040036_item_sales_function_search_path.sql
+-- added it. The two staging tables were first logged and without an autovacuum setting: 20261214055637_item_sales_staging_lean.sql changed that. This file
 -- already has both changes, so a fresh run needs only this file and the seed.)
 --
 -- Item sales on real data. Everything here is new: nothing in `datasets`, `day_summary`, `grn_check` or `shopee_invoices` is changed.
@@ -22,7 +22,7 @@
 -- The functions run as the caller (security invoker), so the policies apply to them too. Each one has its own statement time limit.
 
 -- ---------------------------------------------------------------------------------------------------------------------------------
--- item_catalog: the menu names. Seeded by 20261214_seed_item_catalog.sql from the old item-sales.json (639 items).
+-- item_catalog: the menu names. Seeded by 20261214035740_seed_item_catalog.sql from the old item-sales.json (639 items).
 create table if not exists public.item_catalog (
   name text primary key,                       -- the menu name the pages show
   sku text,                                    -- the SKU of the old item-sales.json (a receipt SKU is not unique to a dish)
@@ -107,9 +107,9 @@ create table if not exists public.item_pairs (
 create index if not exists item_pairs_b_idx on public.item_pairs (item_b);
 
 -- Pairs of one file wait here until the file is complete, so a stopped upload adds nothing. A chunk can be sent again: it replaces itself.
--- UNLOGGED and with its own autovacuum setting (20261214_item_sales_staging_lean.sql): these tables fill and empty again for every file, and
+-- UNLOGGED and with its own autovacuum setting (20261214055637_item_sales_staging_lean.sql): these tables fill and empty again for every file, and
 -- without it their indexes grew to 16 MB for one month of files.
--- No primary key or index on purpose (20261214_item_sales_staging_no_index.sql): the rows live for a few seconds and are inserted and deleted for
+-- No primary key or index on purpose (20261214060615_item_sales_staging_no_index.sql): the rows live for a few seconds and are inserted and deleted for
 -- every file, so the index pages of a key grew to 25 MB for 54 files and were never given back. stage_item_pairs deletes a chunk before it inserts it
 -- again, so there are no duplicates.
 create unlogged table if not exists public.item_bills_stage (

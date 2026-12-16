@@ -1,11 +1,10 @@
 "use client";
-import { withSalesVersion } from "@/components/with-sales-version";
 
 import { SHOW_SAMPLE } from "@/lib/flags";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChannelLogo } from "@/components/channel-parts";
-import { OverviewCard, PresetGroup, Segmented } from "@/components/dashboard-parts";
+import { OverviewCard } from "@/components/dashboard-parts";
 import type { Change, Preset } from "@/components/dashboard-parts";
 import { HBars, Ring, SalesArea, TargetLine, Waterfall, compact } from "@/components/dashboard-charts";
 import { DateRangeFilter } from "@/components/date-range-filter";
@@ -17,6 +16,11 @@ import { PageHeader } from "@/components/page-header";
 import { FilterBar, FilterSearch } from "@/components/sales-ui";
 import { RM, signTone } from "@/lib/calc";
 import { dayRows } from "@/lib/checks";
+import { units as itemUnits, useItemSalesSpan } from "@/lib/item-sales";
+import { useLastUpload } from "@/lib/last-upload";
+import { periodOfDay } from "@/lib/shopee-fees";
+import { LoadRing } from "@/components/load-ring";
+import { PageSkeleton } from "@/components/page-skeleton";
 import { CHANNELS } from "@/lib/channel-mock";
 import { MTD_SPAN, SAMPLE_MAX, SAMPLE_MIN, buildOverview, outletMetrics, previousSpan, spanDays } from "@/lib/dashboard-data";
 import { dowText, isOpen, spanText, toIso } from "@/lib/date-span";
@@ -45,6 +49,15 @@ const when = (iso: string) => {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 };
+// An item name that is too long for the bar chart (it cuts at 17 characters) is shortened in the middle, so the end that tells two sizes or deals apart
+// stays on screen: "US Favourite Beef Pizza (Large)" becomes "US Favou… (Large)". The full name is in the tooltip.
+const itemLabel = (name: string) => {
+  if (name.length <= 17) return name;
+  const m = /^(.*?)\s+(\([^)]*\)|\S+)$/.exec(name);
+  if (!m) return name.slice(0, 16) + "…";
+  const room = 17 - m[2].length - 2;
+  return room >= 3 ? `${m[1].slice(0, room)}… ${m[2]}` : name.slice(0, 16) + "…";
+};
 // A change smaller than a tenth of a point or percent is "no change", so a flat figure is not painted red or green.
 const flat = (n: number, unit: number) => Math.abs(n * unit) < 0.05;
 
@@ -63,10 +76,15 @@ const METRIC_LEGEND: Record<MapMetric, { figure: string; hot: string }> = {
 };
 
 function Dashboard() {
-  const { store, grnDocs, daysByOutlet, checklist, ensureRange } = useData();
+  const { store, grnDocs, daysByOutlet, checklist, ensureRange, ensureLatest, load, salesVer } = useData();
   const router = useRouter();
   const go = (href: string) => () => router.push(href);
+  // `want` is the dates the person picked; `span` is the dates the cards show. The cards change to the new dates once the days of those dates (and the dates
+  // before them, for the change) have arrived, so a card is never drawn from half the days. The first time, the page waits (`ready`).
+  const [want, setWant] = useState<DateSpan>(DEFAULT_SPAN);
   const [span, setSpan] = useState<DateSpan>(DEFAULT_SPAN);
+  const [ready, setReady] = useState(false);
+  const busy = ready && (want.from !== span.from || want.to !== span.to);
   const [dow, setDow] = useState<Dow>("all");
   const [region, setRegion] = useState<"all" | Region>("all");
   const [q, setQ] = useState("");
@@ -76,19 +94,33 @@ function Dashboard() {
   const [metric, setMetric] = useState<MapMetric>("sales");
   const needle = q.trim().toLowerCase();
   const prev = previousSpan(span);
-  // The real-file cards (Count & GRN, Uploads, Profit & loss, Food variance) read the days in these dates — and the days
-  // before them, for the comparison — so make sure they are loaded.
+  // The real-file cards (Count & GRN, Uploads, Profit & loss, Food variance) read the days in the dates picked — and the days before them, for the
+  // comparison — and nothing else, so only those days are read (after the latest week and each outlet's latest day, which the Outlets card needs).
   useEffect(() => {
-    void ensureRange(prev ? { from: prev.from, to: span.to } : span);
-  }, [ensureRange, span, prev]);
-  const label = PRESETS.find((p) => p.span.from === span.from && p.span.to === span.to)?.label;
+    let alive = true;
+    void (async () => {
+      await ensureLatest();
+      const before = previousSpan(want);
+      // Whole half-months at both ends: Shopee commission and ads are spread over the days of a half-month by the sales of the days that are loaded, so a
+      // half-month that is only partly loaded would give each day a slightly different share (the margin moved by 0.1 point).
+      const first = before ? before.from : want.from;
+      await ensureRange({ from: first ? periodOfDay(first).from : first, to: want.to ? periodOfDay(want.to).to : want.to });
+      if (alive) {
+        setSpan(want);
+        setReady(true);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [ensureLatest, ensureRange, want]);
 
   // The outlets the search and region let through, then the one picked on the map if there is one.
   const base = useMemo(() => OUTLETS.map((_, o) => o).filter((o) => (region === "all" || OUTLETS[o].region === region) && (!needle || (OUTLETS[o].name + " " + OUTLETS[o].area).toLowerCase().includes(needle))), [region, needle]);
   const pool = useMemo(() => (picked ? OUTLETS.map((_, o) => o).filter((o) => OUTLETS[o].name === picked) : base), [picked, base]);
   const poolNames = useMemo(() => new Set(pool.map((o) => OUTLETS[o].name.toLowerCase())), [pool]);
-  const ov = useMemo(() => buildOverview(span, pool, dow, store, grnDocs, checklist), [span, pool, dow, store, grnDocs, checklist]);
-  const metrics = useMemo(() => outletMetrics(span, dow), [span, dow]);
+  const ov = useMemo(() => buildOverview(span, pool, dow, store, grnDocs, checklist), [span, pool, dow, store, grnDocs, checklist, salesVer]); // eslint-disable-line react-hooks/exhaustive-deps
+  const metrics = useMemo(() => outletMetrics(span, dow), [span, dow, salesVer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Real files: Count & GRN, Outlets and Uploads. Outlets use the latest loaded day, the other two the dates chosen.
   const outlets = useMemo(() => outletRows(store, daysByOutlet).filter((r) => poolNames.has(r.name.toLowerCase())), [store, daysByOutlet, poolNames]);
@@ -102,9 +134,9 @@ function Dashboard() {
   const nCount = days.filter((r) => r.counted).length;
   const nGrn = days.filter((r) => r.grn).length;
   const nDed = days.filter((r) => r.ded).length;
-  const last = Object.values(store)
-    .filter((d) => okSet.has(d.ok) && d.upAt)
-    .sort((a, b) => (b.upAt ?? "").localeCompare(a.upAt ?? ""))[0];
+  // The last upload over every day of these outlets, read from the short copy of the days (the full days are not all loaded here).
+  const lastKeys = useMemo(() => [...okSet].sort(), [okSet]);
+  const last = useLastUpload(lastKeys);
 
   // The map shows the outlets that have data, for the figure chosen. An outlet the filters leave out is drawn as a small grey logo.
   const baseSet = useMemo(() => new Set(base), [base]);
@@ -140,7 +172,7 @@ function Dashboard() {
   const treamsChange = ptsChange(ov.treeams.ptsVsBefore, "");
 
   const clearAll = () => {
-    setSpan(DEFAULT_SPAN);
+    setWant(DEFAULT_SPAN);
     setDow("all");
     setRegion("all");
     setQ("");
@@ -149,6 +181,18 @@ function Dashboard() {
 
   const maxItem = ov.food.items[0]?.short || 1;
   const net = ov.sales.net;
+
+  // Item sales: the POS receipts, read for the dates chosen (the item_sales_span function, from the day table). The outlet, region and search filters limit it
+  // to those outlets; the days-of-the-week filter does not apply to it. The item data ends on the last day the receipt reports were uploaded.
+  const itemFiltered = !!picked || region !== "all" || !!needle;
+  const itemOutlets = useMemo(() => (itemFiltered ? outlets.map((r) => r.ok) : null), [itemFiltered, outlets]);
+  const itemSales = useItemSalesSpan(span, prev, itemOutlets);
+  const itemNow = itemSales.data;
+  const itemDelta = itemNow && itemSales.before && itemSales.before.units > 0 ? (itemNow.units - itemSales.before.units) / itemSales.before.units : null;
+  const itemChange: Change | null = itemDelta === null ? null : flat(itemDelta, 100) ? { text: `no change ${vs}`, n: 0 } : { text: `${fmtDelta(itemDelta)} ${vs}`, n: itemDelta };
+
+  // The first time, wait for the days of the dates (the latest week and each outlet's latest day come first), so no card is drawn from half the days.
+  if (!ready) return <PageSkeleton load={load} />;
 
   return (
     <>
@@ -159,16 +203,20 @@ function Dashboard() {
           ...(picked ? [{ key: "picked", label: `Outlet: ${picked}`, onClear: clearPick }] : []),
           ...(region !== "all" ? [{ key: "region", label: `Region: ${REGION_LABEL[region]}`, onClear: () => setRegion("all") }] : []),
           ...(q ? [{ key: "q", label: `Search: “${q}”`, onClear: () => setQ("") }] : []),
-          ...(span.from !== DEFAULT_SPAN.from || span.to !== DEFAULT_SPAN.to ? [{ key: "dates", label: `Dates: ${spanText(span)}`, onClear: () => setSpan(DEFAULT_SPAN) }] : []),
+          ...(want.from !== DEFAULT_SPAN.from || want.to !== DEFAULT_SPAN.to ? [{ key: "dates", label: `Dates: ${spanText(want)}`, onClear: () => setWant(DEFAULT_SPAN) }] : []),
           ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
         ]}
         onClearAll={clearAll}
         summary={`${picked || `${pool.length} ${pool.length === 1 ? "outlet" : "outlets"}`} · ${spanText(span)} (${dayNote}) · ${vs}`}
         extra={
           <>
-            <DateRangeFilter label="Dates" value={span} onChange={(v) => setSpan(isOpen(v) ? DEFAULT_SPAN : v)} min={SAMPLE_MIN} max={SAMPLE_MAX} dow={dow} onDowChange={setDow} />
-            <PresetGroup presets={PRESETS} value={span} onPick={setSpan} />
-            {!label ? <span className="text-xs text-muted-foreground">Custom dates, {spanDays(span)} days</span> : null}
+            <DateRangeFilter label="Dates" value={want} onChange={(v) => setWant(isOpen(v) ? DEFAULT_SPAN : v)} min={SAMPLE_MIN} max={SAMPLE_MAX} dow={dow} onDowChange={setDow} presets={PRESETS} />
+            {busy ? (
+              <span role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-muted-foreground">
+                <LoadRing value={null} size={16} />
+                Loading the days for these dates…
+              </span>
+            ) : null}
           </>
         }
       >
@@ -191,7 +239,7 @@ function Dashboard() {
                 selected={picked}
                 onSelect={(name) => setPicked((p) => (p === name ? "" : name))}
                 onClear={clearPick}
-                extra={<Segmented label="Figure on the map" options={METRICS} value={metric} onChange={setMetric} />}
+                extra={<FilterSelect boxed label="Figure" value={metric} onChange={setMetric} options={METRICS.map((m) => ({ value: m.key, label: m.label }))} />}
                 legend={[
                   { label: METRIC_LEGEND[metric].figure, swatch: "figure" },
                   ...(METRIC_LEGEND[metric].hot ? [{ label: METRIC_LEGEND[metric].hot, swatch: "hot" as const }] : []),
@@ -238,6 +286,37 @@ function Dashboard() {
                 />
               }
               linkText="Open sales by channel"
+            />
+            <OverviewCard
+              title="Item sales"
+              href="/sales/items"
+              value={itemNow ? itemUnits(itemNow.units) : "–"}
+              label={`units sold, ${dayNote}`}
+              change={itemChange}
+              note={`For ${picked || (itemFiltered ? `${pool.length} ${pool.length === 1 ? "outlet" : "outlets"}` : "all outlets")}, from the POS receipts.${dow !== "all" ? " The days of the week filter does not apply here." : ""} The items with the most sales:`}
+              empty={itemSales.error ? `Item sales could not be loaded: ${itemSales.error}` : !itemNow ? "Loading item sales…" : undefined}
+              visual={
+                itemNow ? (
+                  <HBars
+                    label={`The ${itemNow.items.length} items with the most net sales for these dates: ${itemNow.items.map((t) => `${t.name} RM ${compact(t.n)}`).join(", ")}.`}
+                    domain={(itemNow.items[0]?.n || 1) * 1.05}
+                    hint="Click to open Item sales"
+                    valueTitle="Net sales (RM)"
+                    nameTitle="Item"
+                    legend={[{ color: "var(--primary)", label: "Net sales (RM)" }]}
+                    onOpen={go("/sales/items")}
+                    rows={itemNow.items.map((t, i) => ({
+                      key: t.name,
+                      label: itemLabel(t.name),
+                      value: t.n,
+                      text: `RM ${compact(t.n)}`,
+                      color: i === 0 ? "var(--primary)" : "var(--muted-foreground)",
+                      tip: [["Item", t.name], ["Net sales", rmShort(t.n)], ["Units sold", itemUnits(t.u)], ["Of item sales", `${itemNow.net ? Math.round((t.n / itemNow.net) * 100) : 0}%`]],
+                    }))}
+                  />
+                ) : undefined
+              }
+              linkText="Open item sales"
             />
             <OverviewCard
               sample
@@ -374,7 +453,7 @@ function Dashboard() {
               href="/upload"
               value={String(days.length)}
               label={days.length === 1 ? "outlet day loaded in these dates" : "outlet days loaded in these dates"}
-              note={last?.upAt ? `Last upload ${when(last.upAt)}${last.upBy ? ` by ${last.upBy}` : ""}` : "Nothing uploaded in these dates yet"}
+              note={last?.upAt ? `Last upload ${when(last.upAt)}${last.upBy ? ` by ${last.upBy}` : ""}` : last === undefined ? "Reading the last upload…" : "Nothing uploaded in these dates yet"}
               rows={[
                 { key: "o", label: "Outlets with files", figure: `${okSet.size} of ${outlets.length}`, share: outlets.length ? (okSet.size / outlets.length) * 100 : 0, tone: "muted" },
                 { key: "c", label: "Days with every check", figure: `${complete} of ${days.length}`, share: days.length ? (complete / days.length) * 100 : 0, tone: complete === days.length ? "success" : "warning" },
@@ -389,4 +468,6 @@ function Dashboard() {
   );
 }
 
-export default withSalesVersion(Dashboard);
+// Not wrapped in withSalesVersion: that gives the page a new key whenever the sales change, which starts the page again and loses the dates picked. The Dashboard
+// reads days as the dates change, so sales arrive while it is open. It uses `salesVer` in the results it remembers instead.
+export default Dashboard;
