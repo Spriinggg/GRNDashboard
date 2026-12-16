@@ -13,3 +13,9 @@ npm-debug.log*
 
 # Item sales reference data (real sales figures). Anything in public/ is served to everyone, so it never goes here or into git.
 /public/data/
+
+# Playwright: the saved login session is as sensitive as a password; results are local output.
+/e2e/.auth/
+/e2e/results/
+/test-results/
+/playwright-report/

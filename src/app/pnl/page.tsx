@@ -4,7 +4,7 @@ import { withSalesVersion } from "@/components/with-sales-version";
 
 import { SHOW_SAMPLE } from "@/lib/flags";
 import { ArrowLeft, ChevronRight } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useData } from "@/components/data-provider";
 import { fmtDelta, fmtFull } from "@/components/drill-chart";
 import { DateRangeFilter } from "@/components/date-range-filter";
@@ -63,12 +63,9 @@ function ProfitAndLoss() {
 
   // Cost of food and gross profit come from the real stock files. The dates this period covers (and the period before it,
   // for the comparison) are loaded on demand; the year is loaded too so the month trend is complete.
-  const { store, ensureRange } = useData();
+  const { store } = useData(); // every day arrives as a short copy from the data gate (lib/tiers.ts SLIM_PAGES); its food figures are in the day (_food)
   const span = useMemo(() => spanOfRanges(pd.ranges), [pd]);
   const prevPeriodSpan = useMemo(() => (pd.prev ? spanOfRanges(pd.prev) : null), [pd]);
-  useEffect(() => {
-    void ensureRange(NO_SPAN);
-  }, [ensureRange]);
   const realCur = useMemo(() => realFoodByName(store, span), [store, span]);
   const realPrev = useMemo(() => (prevPeriodSpan ? realFoodByName(store, prevPeriodSpan) : null), [store, prevPeriodSpan]);
 

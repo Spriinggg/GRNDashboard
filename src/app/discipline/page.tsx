@@ -67,7 +67,7 @@ function GrnCell({ has, n }: { has: boolean; n: number }) {
 }
 
 export default function Discipline() {
-  const { store, grnDocs, setOutlet, bounds, ensureRange, daySummary, ensureSummary, rebuildSummary } = useData();
+  const { store, grnDocs, setOutlet, bounds, ensureRange, daySummary, ensureSummary } = useData();
   const router = useRouter();
   const [query, setQuery] = useState("");
   const [show, setShow] = useState("all");
@@ -192,10 +192,10 @@ export default function Discipline() {
       {daySummary.status === "incomplete" ? (
         <Card className="flex-row flex-wrap items-center justify-between gap-3 p-4 shadow-sm">
           <p className="text-sm">
-            <b>The short summary is not complete</b> ({daySummary.mismatch.toLocaleString("en")} {daySummary.mismatch === 1 ? "day differs" : "days differ"} from what is saved), so this page is reading every full day. It is slow. Build the summary once to make it fast.
+            <b>The short summary is not complete</b> ({daySummary.mismatch.toLocaleString("en")} {daySummary.mismatch === 1 ? "day differs" : "days differ"} from what is saved), so this page is reading every full day. It is slow. The database keeps the summary up to date by itself, so reloading the page usually clears this.
           </p>
-          <Button size="sm" onClick={() => void rebuildSummary()}>
-            Build summary
+          <Button size="sm" onClick={() => window.location.reload()}>
+            Reload
           </Button>
         </Card>
       ) : null}

@@ -27,6 +27,13 @@ export type Day = {
   files?: string[];
   upAt?: string;
   upBy?: string;
+  /** Set only on a short copy of the day (day_slim: no stock movement, no stock count). A day without it is the full day. A slim day is never saved. */
+  _tier?: 'slim';
+  /** Only on a short day (day_slim, see supabase/migrations/20261216013705_day_slim_flags_and_food.sql): the few numbers the Upload and Profit & loss pages need from the long part. */
+  _hasMv?: boolean;
+  _nItems?: number;
+  _nGrns?: number;
+  _food?: { ok: boolean; sales?: number; ideal?: number; actual?: number; grn: number };
 };
 // One checklist on one day, as the Treeams report marks it: Open, In Progress, Completed or Closed.
 export type ChecklistStatus = 'O' | 'P' | 'C' | 'X';

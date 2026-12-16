@@ -1,4 +1,4 @@
-// What the "POS items" upload says to Supabase. Every call goes to the tables and functions of supabase/migrations/20261214_create_item_sales.sql.
+// What the "POS items" upload says to Supabase. Every call goes to the tables and functions of supabase/migrations/20261214035644_create_item_sales.sql.
 // Without Supabase (no .env) `itemDbOn` is false and nothing here is called: the Upload page only reads and reports the files.
 
 import { supabase } from "./supabase";

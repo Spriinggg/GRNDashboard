@@ -1,4 +1,4 @@
-// The short copy of every saved day that the Count & GRN page reads (the day_summary table, see supabase/migrations/20261207_create_day_summary.sql).
+// The short copy of every saved day that the Count & GRN page reads (the day_summary table, see supabase/migrations/20261207000001_create_day_summary.sql).
 // It has no imports at run time, so it can be tested on its own (tests/day-summary.test.ts).
 import type { DayRow } from "./checks";
 

@@ -1,7 +1,7 @@
 -- Table-level privileges for app_settings.
 --
 -- RLS policies alone are not enough: Postgres also requires table GRANTs, and
--- 20261208_create_app_settings.sql created the table without them. So every
+-- 20261208022435_create_app_settings.sql created the table without them. So every
 -- read and write from the browser (anon / authenticated roles) was denied with
 -- "permission denied for table app_settings" — the maintenance toggle looked
 -- dead because the write 403'd and the read silently fell back to {on:false}.

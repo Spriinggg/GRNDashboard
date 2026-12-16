@@ -4,7 +4,6 @@ import { usePathname } from "next/navigation";
 import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "@/components/ui/breadcrumb";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
-import { AlertsMenu } from "@/components/alerts-menu";
 import { CloudStatus } from "@/components/cloud-status";
 import { UserMenu } from "@/components/user-menu";
 import { useData } from "@/components/data-provider";
@@ -37,7 +36,6 @@ export function TopBar() {
           </span>
         ) : null}
         <CloudStatus />
-        <AlertsMenu />
         <UserMenu />
       </div>
     </header>

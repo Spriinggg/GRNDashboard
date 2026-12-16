@@ -4,7 +4,7 @@ import { SHOW_SAMPLE } from "@/lib/flags";
 import { AlertTriangle, ArrowRight, CircleAlert, CircleCheck, CircleSlash } from "lucide-react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useData } from "@/components/data-provider";
 import { ItemStatus } from "@/components/item-status";
 import { startNavigation } from "@/components/navigation-loader";
@@ -60,13 +60,26 @@ function Score({ label, figure, note, tone, sample }: { label: string; figure: s
 }
 
 function Card({ row, onClose }: { row: OutletRow; onClose: () => void }) {
-  const { store, grnDocs, setOutlet } = useData();
+  const { store, grnDocs, setOutlet, ensureOutlet } = useData();
   const router = useRouter();
   const day = row.last ? store[row.ok + "|" + row.last] : null;
+  // The card adds up every saved day of its outlet and looks at the seven days before the latest one, which can be outside the dates of the page, so the days of
+  // this outlet are read when the card opens (about a year of one outlet). Until they are in, those two parts are left out rather than drawn from some of the days.
+  const [outletDays, setOutletDays] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void ensureOutlet(row.ok).then(() => {
+      if (alive) setOutletDays(row.ok);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ensureOutlet, row.ok]);
+  const loaded = outletDays === row.ok;
 
   // The two checks, and the GRN (a delivery record, not a check), for each of the seven days that end on the latest loaded day.
   const week = useMemo(() => {
-    if (!row.last) return null;
+    if (!row.last || !loaded) return null;
     const rows = dayRows(store, grnDocs).filter((r) => r.ok === row.ok);
     const byIso = new Map(rows.map((r) => [r.iso, r]));
     const end = Date.UTC(+toIsoDate(row.last).slice(0, 4), +toIsoDate(row.last).slice(5, 7) - 1, +toIsoDate(row.last).slice(8, 10));
@@ -81,13 +94,13 @@ function Card({ row, onClose }: { row: OutletRow; onClose: () => void }) {
       { key: "grn", label: "GRN delivered", info: true, ok: (r: (typeof rows)[number]) => r.grn },
     ];
     return { days, checks, complete: days.filter((d) => d.row?.complete).length };
-  }, [store, grnDocs, row.ok, row.last]);
+  }, [store, grnDocs, row.ok, row.last, loaded]);
 
   const shortItems = useMemo(() => (day?.items ?? []).filter((i) => statusOf(i)[0] === "crit" || statusOf(i)[0] === "warn").sort((a, b) => a.varrm - b.varrm).slice(0, 3), [day]);
 
   // Food cost comes from the real files. It needs sales and the stock movement file for the day.
   const mon = day ? money(day) : null;
-  const wtd = row.on ? weekToDate(store, row.ok) : null;
+  const wtd = row.on && loaded ? weekToDate(store, row.ok) : null;
   const fc = mon && mon.ok ? mon : null;
   const fcOver = fc ? fc.actPct - fc.idealPct : 0;
 

@@ -1,4 +1,4 @@
--- Run on the grn-dashboard project on 14 December 2026, after 20261214_create_item_sales.sql (Gate 1 of ITEM_SALES_PLAN.md). The 639 rows were checked by
+-- Run on the grn-dashboard project on 14 December 2026, after 20261214035644_create_item_sales.sql (Gate 1 of ITEM_SALES_PLAN.md). The 639 rows were checked by
 -- checksum against the source file.
 --
 -- item_catalog seed: the 639 menu items of the old item-sales.json (name, SKU, category, size, group). Names and categories only, no figures.

@@ -1,5 +1,5 @@
 // The 639 menu names of item_catalog (names only, no figures), for the Upload page when it runs without Supabase (npm run dev with no .env, port 3200).
-// With Supabase the names are read from the item_catalog table, so an admin's change is used. Generated from supabase/migrations/20261214_seed_item_catalog.sql.
+// With Supabase the names are read from the item_catalog table, so an admin's change is used. Generated from supabase/migrations/20261214035740_seed_item_catalog.sql.
 export const ITEM_CATALOG_NAMES: string[] = [
  "US Favourite Beef Pizza (Large)",
  "US Favourite Beef Pizza (Regular)",
