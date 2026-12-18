@@ -202,3 +202,13 @@ test("a sheet whose documents are all cancelled makes no day", () => {
   assert.equal(store[DAY], undefined);
   assert.deepEqual(takeNotPosted(), [{ status: "CANCELLED", count: 2 }]);
 });
+
+test("a stock count read against a short copy of the day (no counts) does not crash and still reports the day", () => {
+  // day_slim removes items, counts, mv and grns, so a saved day arrives without `counts` until it is loaded in full.
+  const slim = { ok: "LUCERNCESQUARE", outlet: "Lucernce Square", date: "01/08/2026", sales: { pizzas: 1, units: 1, net: 100 }, sample: false, _tier: "slim" } as unknown as Store[string];
+  const store: Store = { "LUCERNCESQUARE|01/08/2026": slim };
+  const wb = book([["01082026", countSheet("01/08/2026", "LUCERNCE SQUARE", "4e07323a-c31b-4c49-a39b-d0a587284368", ["USRW00345"])]]);
+  const keys = ingestCountWorkbook(store, wb);
+  assert.deepEqual(keys, ["LUCERNCESQUARE|01/08/2026"]);
+  assert.equal(store["LUCERNCESQUARE|01/08/2026"].items?.length, 1);
+});

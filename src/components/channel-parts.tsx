@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 // The logo of a channel with no background of its own in light mode. In dark mode it sits on a white tile, because the
 // logos are drawn for a light page. Files live in `public/logos/` (grab.svg, shopee.svg, foodpanda.svg, zeoniq.png).
-// US Pizza uses `public/logo.svg`. If a file is missing the logo is replaced by a colour dot and the name, so the page
+// US Pizza uses `public/logo.png`. If a file is missing the logo is replaced by a colour dot and the name, so the page
 // never shows a broken image.
 //
 // Sizes: "tile" is a fixed 96 x 32 slot so logos line up in a list. "chip" is a small logo for filter chips and

@@ -22,7 +22,7 @@ const sans = Plus_Jakarta_Sans({ variable: "--font-sans", subsets: ["latin"] });
 const display = Bricolage_Grotesque({ variable: "--font-display", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "US Pizza Food Control",
+  title: "US Pizza Operations Hub",
   description: "Daily inventory and food cost variance for US Pizza outlets.",
 };
 

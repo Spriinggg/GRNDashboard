@@ -22,7 +22,7 @@ function pinIcon(p: MapPin, selected: boolean) {
   pin.dataset.empty = String(p.empty);
   // Every outlet carries the US Pizza logo. The name and figure are only added when the outlet has data.
   const logo = document.createElement("img");
-  logo.src = "/logo.svg";
+  logo.src = "/logo.png";
   logo.alt = "";
   logo.className = "outlet-pin-logo";
   logo.draggable = false;

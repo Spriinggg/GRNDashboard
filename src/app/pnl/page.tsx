@@ -10,6 +10,7 @@ import { fmtDelta, fmtFull } from "@/components/drill-chart";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { FilterSelect } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
+import { FoodCostWarning } from "@/components/food-cost-warning";
 import { LoadingDays } from "@/components/loading-days";
 import { PageHeader } from "@/components/page-header";
 import { OutletScatter, PnlStatement, PnlTrend, PurchasesVsUsed, Waterfall } from "@/components/pnl-parts";
@@ -25,8 +26,9 @@ import type { PeriodKey } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 import { BASIS_LABEL, costOf, grossOf, marginOf, pnlOne, pnlView } from "@/lib/pnl-mock";
 import type { Basis, OutletPnl } from "@/lib/pnl-mock";
-import { realFoodByName, withRealFood, totalRealFood, pnlTrendReal } from "@/lib/pnl-real";
-import { NO_SPAN, isOpen } from "@/lib/date-span";
+import { impossibleFoodDays, realFoodByName, withRealFood, totalRealFood, pnlTrendReal } from "@/lib/pnl-real";
+import { NO_SPAN, isOpen, spanQuery } from "@/lib/date-span";
+import { norm } from "@/lib/calc";
 import { cn } from "@/lib/utils";
 
 const pc = (v: number, of: number) => (of ? `${((v / of) * 100).toFixed(1)}%` : "0%");
@@ -93,8 +95,14 @@ function ProfitAndLoss() {
   const prevMargin = prev ? marginOf(prev, basis) * 100 : null;
   const gp = grossOf(p, basis);
   const cost = costOf(p, basis);
-  // No cost of food yet (the GRN and the stock count are not read here), so there is no gross profit or margin to show.
-  const foodKnown = costOf(view.total, basis) > 0;
+  // The cost of food is shown whenever any stock data was read for these dates, even when the total looks wrong (zero or negative because of mistyped
+  // counts): a hidden figure hides the problem. A warning below says so. Only dates with no stock data at all show "not read yet".
+  const foodRead = useMemo(() => [...realCur.values()].some((r) => r.days > 0 || r.grn > 0), [realCur]);
+  const foodKnown = foodRead || costOf(view.total, basis) !== 0;
+  // The days with an impossible food figure for the outlets shown, and whether they make the cost of food unreliable: it is zero or negative, or they outweigh it.
+  const impossible = useMemo(() => impossibleFoodDays(store, span, new Set(names.map(norm))), [store, span, names]);
+  // Impossible counts only affect the food used (stock count) figure, not the purchases (GRN) one.
+  const foodSuspect = foodKnown && basis === "used" && (cost <= 0 || -impossible.sum >= cost);
   const rowMargin = (r: OutletPnl) => marginOf(r.p, basis) * 100;
   const flagged = (r: OutletPnl) => rowMargin(r) <= netMargin - FLAG_POINTS;
 
@@ -224,6 +232,10 @@ function ProfitAndLoss() {
           ]}
         />
       </section>
+
+      {foodSuspect ? (
+        <FoodCostWarning cost={cost} costPct={p.sales ? (cost / p.sales) * 100 : null} impossible={impossible} period={pd.label} href={`/variance/anomalies${spanQuery(span)}`} />
+      ) : null}
 
       <Card className="gap-0 p-0 shadow-sm">
         <section aria-label="Statement" className="grid lg:grid-cols-12">

@@ -60,6 +60,29 @@ export function realFoodByName(store: Store, span: DateSpan, dow: Dow = "all"): 
   return out;
 }
 
+// A day whose food used is below minus this many ringgit cannot be real: stock cannot be used in a negative amount. It means the count found far more
+// stock than the system expects, almost always a quantity typed without its decimal point. Same size as the "large" rule on the Anomaly variance page.
+export const IMPOSSIBLE_RM = 1000;
+
+export type ImpossibleDay = { outlet: string; iso: string; actual: number; sales: number };
+export type Impossible = { days: number; sum: number; outlets: number; worst: ImpossibleDay[] };
+
+// The days in the span (for the given outlets, or all when `names` is null) whose food used is impossible, how much they add up to, and the worst few.
+export function impossibleFoodDays(store: Store, span: DateSpan, names: ReadonlySet<string> | null, dow: Dow = "all", top = 3): Impossible {
+  const found: ImpossibleDay[] = [];
+  for (const key of Object.keys(store)) {
+    const d = store[key];
+    if (d.sample) continue;
+    if (names && !names.has(norm(d.outlet))) continue;
+    const iso = toIsoDate(d.date);
+    if (!iso || !inFilter(iso, span, dow)) continue;
+    const m = money(d);
+    if (m.ok && m.actual <= -IMPOSSIBLE_RM) found.push({ outlet: d.outlet, iso, actual: m.actual, sales: m.sales });
+  }
+  found.sort((a, b) => a.actual - b.actual);
+  return { days: found.length, sum: found.reduce((t, x) => t + x.actual, 0), outlets: new Set(found.map((x) => norm(x.outlet))).size, worst: found.slice(0, top) };
+}
+
 // A copy of one outlet's P&L with the real cost of food put in. Net sales, channels and fees are kept as they are.
 // An outlet with no real stock file in the span is returned unchanged (0 in real mode, the sample figure in sample mode).
 export function withRealFood(p: Pnl, name: string, map: Map<string, RealFood>): Pnl {

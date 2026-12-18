@@ -26,8 +26,8 @@ export function SiteFooter() {
       <div className="mx-auto grid w-full max-w-[1440px] gap-8 px-4 py-10 md:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(0,1fr))] md:px-6">
         <div className="max-w-xs">
           <div className="flex items-center gap-2.5">
-            <Image src="/logo.svg" alt="US Pizza" width={194} height={127} unoptimized className="h-8 w-auto" />
-            <span className="font-display text-base font-bold">US Pizza Food Control</span>
+            <Image src="/logo.png" alt="US Pizza" width={365} height={216} unoptimized className="h-8 w-auto" />
+            <span className="font-display text-base font-bold">US Pizza Operations Hub</span>
           </div>
           <p className="mt-3 text-sm text-muted-foreground">Daily inventory and food cost variance for the 46 HQ outlets.</p>
           <p className="mt-3 text-sm text-muted-foreground">Variance is the counted stock minus what the system expects. Files are read in your browser.</p>
