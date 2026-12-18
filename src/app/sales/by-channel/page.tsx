@@ -20,15 +20,28 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { useTableView } from "@/hooks/use-table-view";
-import { CHANNELS, CHANNEL_KEYS, channelDays, channelTrend, channelView, feesOf, settlementOf } from "@/lib/channel-mock";
-import type { ChannelKey } from "@/lib/channel-mock";
-import { DEFAULT_PERIOD, LAST_M, MONTHS, PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, YEAR, periodKeyOfSpan, periodOf, spanOfRanges } from "@/lib/overview-mock";
+import { CHANNELS, CHANNEL_KEYS, HOUR_KEYS, channelDaysIn, channelHours, channelTrend, channelView, feesOf, mixOutlets, settlementOf } from "@/lib/channel-mock";
+import type { ChannelKey, MixBasis } from "@/lib/channel-mock";
+import { hasRealHours } from "@/lib/real-sales";
+import { DEFAULT_PERIOD, LAST_M, MONTHS, PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, YEAR, lastDay, periodKeyOfSpan, periodOf, rangesOfSpan, spanOfRanges } from "@/lib/overview-mock";
 import type { Metric, PeriodKey } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
-import { isOpen } from "@/lib/date-span";
+import { isOpen, spanText, toIso } from "@/lib/date-span";
+import type { DateSpan } from "@/lib/date-span";
+import { FULL_DAY, isFullDay, timeText } from "@/lib/time-range";
+import type { TimeRange } from "@/lib/time-range";
 import { cn } from "@/lib/utils";
 
 type Measure = "sales" | "orders";
+type Grain = "month" | "day" | "hour";
+// The mix chart opens on every day of the year so far.
+const FULL_SPAN: DateSpan = { from: toIso(PERIOD_MIN), to: toIso(PERIOD_MAX) };
+// The words of the mix chart for each way of showing a month. "Per outlet" divides by the outlets that sold something that month.
+const BASIS_TEXT: Record<MixBasis, (w: string) => string> = {
+  perDay: (w) => `Average ${w} per day`,
+  total: (w) => `Total ${w}`,
+};
+const BASIS_UNIT: Record<MixBasis, string> = { perDay: "per day, average", total: "total for the month" };
 // How much of an outlet's sales comes from the delivery platforms.
 const T_DEL = [
   { value: "all", label: "Any" },
@@ -49,11 +62,44 @@ function SalesByChannel() {
   const what = measure === "sales" ? "Net sales" : "Orders";
   const pd = periodOf(period);
   const view = useMemo(() => channelView(region, period, metric, q), [region, period, metric, q]);
-  const names = useMemo(() => view.rows.map((r) => r.name), [view]);
-  const trend = useMemo(() => channelTrend(names, metric), [names, metric]);
-  // The mix chart shows each month of the year, or one month day by day. Click a month or choose one to open it.
-  const [mixMonth, setMixMonth] = useState<number | null>(null);
-  const mixData = useMemo(() => (mixMonth === null ? trend : channelDays(names, mixMonth, metric)), [mixMonth, trend, names, metric]);
+  // The mix chart has its own dates, so it adds up the outlets of the region and search, not only those that sold in the page's dates.
+  const names = useMemo(() => mixOutlets(region, q), [region, q]);
+  // The mix chart has one calendar. The dates decide the bars: a day picked gives its hours, up to about two months gives each day, longer gives each month.
+  // Clicking a bar goes down one level (month to its days, day to its hours) and the Back button goes up again.
+  const [mixSpan, setMixSpan] = useState<DateSpan>(FULL_SPAN);
+  const [mixTime, setMixTime] = useState<TimeRange>(FULL_DAY);
+  // For the month bars: average for one day, or total for the month.
+  const [basis, setBasis] = useState<MixBasis>("perDay");
+  const mixRanges = useMemo(() => rangesOfSpan(mixSpan), [mixSpan]);
+  const spanDays = mixRanges.reduce((t, [, a, b]) => t + (b - a + 1), 0);
+  // A single day opens its hours when there are hours to show: real ones from the Grab, Shopee and FoodPanda order times, or sample ones while the sample flag is on.
+  const canHour = SHOW_SAMPLE || hasRealHours();
+  const grain: Grain = spanDays === 1 && canHour ? "hour" : spanDays <= 62 ? "day" : "month";
+  const time = grain === "hour" ? mixTime : FULL_DAY;
+  const mixIsDefault = mixSpan.from === FULL_SPAN.from && mixSpan.to === FULL_SPAN.to;
+  const mixData = useMemo(
+    () => (grain === "hour" ? channelHours(names, metric, mixRanges, time) : grain === "day" ? channelDaysIn(names, mixRanges, metric) : channelTrend(names, metric, basis, mixRanges)),
+    [grain, names, metric, mixRanges, time, basis],
+  );
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const openMonth = (id: string) => {
+    const m = +id;
+    setMixSpan({ from: `${YEAR}-${pad2(m + 1)}-01`, to: `${YEAR}-${pad2(m + 1)}-${pad2(lastDay(m))}` });
+  };
+  const openDay = (id: string) => {
+    const [m, d] = id.split("-").map(Number);
+    const iso = `${YEAR}-${pad2(m + 1)}-${pad2(d)}`;
+    setMixTime(FULL_DAY);
+    setMixSpan({ from: iso, to: iso });
+  };
+  // One step up: the hours of a day go back to its month, the days of a month back to the year.
+  const mixBack = () => {
+    if (grain === "hour") openMonth(String(+mixSpan.from.slice(5, 7) - 1));
+    else {
+      setMixSpan(FULL_SPAN);
+      setMixTime(FULL_DAY);
+    }
+  };
 
   const reset = () => {
     setPeriod(DEFAULT_PERIOD);
@@ -76,6 +122,7 @@ function SalesByChannel() {
   };
 
   const selCh = CHANNELS.filter((c) => sel.includes(c.key));
+  const mixKeys = grain === "hour" ? selCh.filter((c) => HOUR_KEYS.includes(c.key)) : selCh; // the hour view has the channels with order times only (not the POS)
   const rowTotal = (vals: Record<ChannelKey, number>) => selCh.reduce((s, c) => s + vals[c.key], 0);
   const total = selCh.reduce((s, c) => s + view.totals[c.key], 0);
   const prev = view.prevTotals ? selCh.reduce((s, c) => s + view.prevTotals![c.key], 0) : 0;
@@ -238,31 +285,44 @@ function SalesByChannel() {
           <div className="flex min-w-0 flex-col gap-3 p-6 lg:col-span-6">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="text-base font-semibold">{mixMonth === null ? "Channel mix through the year" : `Channel mix, ${MONTHS[mixMonth]} ${YEAR}, day by day`}</h2>
+                <h2 className="text-base font-semibold">{grain === "hour" ? "Channel mix by hour of the day" : grain === "day" ? "Channel mix, day by day" : mixIsDefault ? "Channel mix through the year" : "Channel mix by month"}</h2>
                 <p className="text-xs text-muted-foreground">
-                  {mixMonth === null ? `Average ${measure === "sales" ? "sales" : "orders"} per day in each month, January to ${MONTHS[LAST_M]}. Click a month to see its days, or choose one.` : `${measure === "sales" ? "Sales" : "Orders"} on each day of the month, all channels. Weekends are the taller bars.`}
+                  {grain === "hour"
+                    ? `${measure === "sales" ? "Sales" : "Orders"} in each hour of ${spanText(mixSpan)}${isFullDay(time) ? "" : `, ${timeText(time)}`}. GrabFood, ShopeeFood and foodpanda only: the POS and app files have no time of day. foodpanda hours come from its order files, so they fill in only for the months uploaded.`
+                    : grain === "day"
+                      ? `${measure === "sales" ? "Sales" : "Orders"} on each day, ${spanText(mixSpan)}, all channels. Weekends are the taller bars.${canHour ? " Click a day to see its hours." : ""}`
+                      : `${BASIS_TEXT[basis](measure === "sales" ? "sales" : "orders")} in each month, ${spanText(mixSpan)}. Click a month to see its days.`}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                {mixMonth !== null ? (
-                  <Button variant="outline" size="sm" onClick={() => setMixMonth(null)}>
-                    <ArrowLeft aria-hidden /> Year
+              <div className="flex flex-wrap items-center gap-2">
+                {!mixIsDefault ? (
+                  <Button variant="outline" size="sm" onClick={mixBack}>
+                    <ArrowLeft aria-hidden /> {grain === "hour" ? "Month" : "Year"}
                   </Button>
                 ) : null}
-                <FilterSelect boxed label="View" value={mixMonth === null ? "year" : String(mixMonth)} onChange={(v) => setMixMonth(v === "year" ? null : +v)} options={[{ value: "year", label: "Each month" }, ...MONTHS.slice(0, LAST_M + 1).map((m, i) => ({ value: String(i), label: `${m} by day` }))]} />
+                {grain === "month" ? (
+                  <FilterSelect boxed label="Show" value={basis} onChange={(v) => setBasis(v as MixBasis)} options={[{ value: "perDay", label: "Average per day" }, { value: "total", label: "Total for the month" }]} />
+                ) : null}
+                {grain === "hour" ? (
+                  <DateRangeFilter label="Dates" value={mixSpan} onChange={(s) => setMixSpan(isOpen(s) ? FULL_SPAN : s)} min={PERIOD_MIN} max={PERIOD_MAX} presets={PERIOD_PRESETS} hours={mixTime} onHoursChange={setMixTime} timeNote="Only the hours inside this time of day are shown. The hours are the order times of the app and the delivery platforms." />
+                ) : (
+                  <DateRangeFilter label="Dates" value={mixSpan} onChange={(s) => setMixSpan(isOpen(s) ? FULL_SPAN : s)} min={PERIOD_MIN} max={PERIOD_MAX} presets={PERIOD_PRESETS} hideTime />
+                )}
               </div>
             </div>
             <ChannelStack
               data={mixData}
-              keys={selCh.map((c) => c.key)}
+              keys={mixKeys.map((c) => c.key)}
               focus={focus}
               metric={metric}
-              unit={mixMonth === null ? "per day, average" : "total for the day"}
-              label={mixMonth === null ? `Average daily ${what.toLowerCase()} by month and channel.` : `${what} by day in ${MONTHS[mixMonth]}, by channel.`}
-              onPick={mixMonth === null ? (id) => setMixMonth(+id) : undefined}
+              unit={grain === "hour" ? "per hour" : grain === "day" ? "total for the day" : BASIS_UNIT[basis]}
+              label={grain === "hour" ? `${what} in each hour of ${spanText(mixSpan)}, by delivery platform.` : grain === "day" ? `${what} by day, ${spanText(mixSpan)}, by channel.` : `${BASIS_TEXT[basis](what.toLowerCase())} by month and channel.`}
+              onPick={grain === "month" ? openMonth : grain === "day" && canHour ? openDay : undefined}
+              xText={grain === "hour" ? "Hour of the day (24-hour clock)" : grain === "day" ? (mixRanges.length === 1 ? `Day, ${MONTHS[mixRanges[0][0]]} ${YEAR}` : "Day") : undefined}
+              yText={grain === "hour" ? (metric === "sales" ? "Net sales in the hour (RM)" : "Pizzas sold in the hour (qty)") : undefined}
             />
             <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-              {selCh.map((c) => (
+              {mixKeys.map((c) => (
                 <span key={c.key} className="flex items-center gap-1.5">
                   <i aria-hidden className="inline-block size-2.5 rounded-[3px]" style={{ background: c.color }} />
                   <ChannelLogo channel={c} size="chip" />

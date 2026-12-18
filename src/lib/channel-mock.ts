@@ -2,11 +2,14 @@
 // the September 2026 dashboard, but every figure is still generated.
 // Built on the same outlets and daily sales as overview-mock.ts, then split into channels with fixed rules,
 // so every outlet and period shows the same numbers each time. Replace the builders with queries later.
-import { DOW, LAST_M, MONTHS, OUTLETS, YEAR, lastDay, periodOf, rnd, sumDays } from "@/lib/overview-mock";
+import { DOW, HOURS, LAST_M, MONTHS, OUTLETS, YEAR, hourLabel, hourSales, lastDay, periodOf, rnd, sumDays } from "@/lib/overview-mock";
 import type { Metric, PeriodKey, Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 import { SHOW_SAMPLE } from "@/lib/flags";
-import { hasRealSales, realDay, salesVersion } from "@/lib/real-sales";
+import { hasRealSales, realDay, realHoursBy, salesVersion } from "@/lib/real-sales";
+import type { HourPlatform } from "@/lib/real-sales";
+import { FULL_DAY, hourIn } from "@/lib/time-range";
+import type { TimeRange } from "@/lib/time-range";
 
 export type ChannelKey = "walkin" | "app" | "grab" | "shopee" | "panda";
 export type Channel = { key: ChannelKey; label: string; short: string; logo: string; named: boolean; color: string; aov: number; platform: boolean; share: number; growth: number; commission: number; ads: number; service: number; gateway: number; adjust: number; disc: number; scRate: number; sstRate: number };
@@ -164,19 +167,30 @@ export function channelView(region: "all" | Region, period: PeriodKey, metric: M
   return { rows, totals, prevTotals, fees: Object.values(fee), derive: toDeriveRows(dv, fee) };
 }
 
+// The outlets the Channel mix chart adds up: those of the region and search on the page, whatever dates the page has (the chart has its own dates).
+export function mixOutlets(region: "all" | Region, q = ""): string[] {
+  const needle = q.trim().toLowerCase();
+  return OUTLETS.filter((o) => (region === "all" || o.region === region) && (!needle || (o.name + " " + o.area).toLowerCase().includes(needle))).map((o) => o.name);
+}
+
 export type ChannelTrendPoint = { id: string; label: string; sub?: string } & Partial<Record<ChannelKey, number>>;
 // Average per day in each month for the outlets given, split by channel, so a part month is not drawn as a drop.
-export function channelTrend(names: string[], metric: Metric): ChannelTrendPoint[] {
+// How the monthly figures of the mix chart are shown: the average for one day, or the whole month.
+export type MixBasis = "perDay" | "total";
+export function channelTrend(names: string[], metric: Metric, basis: MixBasis = "perDay", ranges?: Range[]): ChannelTrendPoint[] {
   const out: ChannelTrendPoint[] = [];
-  for (let m = 0; m <= LAST_M; m++) {
-    const days = lastDay(m);
+  // One bar for each month the ranges touch; a month cut short by the dates is averaged over the days that are in them.
+  const rs: Range[] = ranges ?? Array.from({ length: LAST_M + 1 }, (_, m) => [m, 1, lastDay(m)] as Range);
+  for (const [m, a, b] of rs) {
+    const days = b - a + 1;
     const p: ChannelTrendPoint = { id: String(m), label: MONTHS[m] };
     const sum = zero();
     for (const n of names) {
-      const v = over(n, [[m, 1, days]], metric);
+      const v = over(n, [[m, a, b]], metric);
       for (const k of CHANNEL_KEYS) sum[k] += v[k];
     }
-    for (const k of CHANNEL_KEYS) p[k] = Math.round(sum[k] / days);
+    const div = basis === "perDay" ? days : 1;
+    for (const k of CHANNEL_KEYS) p[k] = Math.round(sum[k] / div);
     out.push(p);
   }
   return out;
@@ -202,6 +216,67 @@ export function outletChannelDays(name: string, m: number, metric: Metric): Chan
   for (let d = 1; d <= lastDay(m); d++) {
     const dow = new Date(Date.UTC(YEAR, m, d)).getUTCDay();
     out.push({ id: String(d), label: String(d), sub: DOW[dow], vals: over(name, [[m, d, d]], metric), soft: ![0, 5, 6].includes(dow) });
+  }
+  return out;
+}
+
+// The channels that carry the time of each order: Grab, Shopee, the App and, once its order files are uploaded, foodpanda. The POS listing has no hours.
+export const HOUR_KEYS: ChannelKey[] = ["app", "grab", "shopee", "panda"];
+// The average day of the dates chosen, hour by hour, for the delivery platforms (only the hours inside the time of day). An outlet with uploaded sales gives its real
+// order times (Grab, Shopee and the FoodPanda order export); an outlet without gives sample figures while the sample flag is on, and nothing otherwise.
+// The sample day is split into hours with the outlet's hour profile and each platform takes its share of the day. The hours shown run from 10 to 22, wider when an
+// order was taken outside them.
+export function channelHours(names: string[], metric: Metric, ranges: Range[], time: TimeRange = FULL_DAY): ChannelTrendPoint[] {
+  const sum = Array.from({ length: 24 }, () => zero());
+  const days = ranges.reduce((t, [, a, b]) => t + (b - a + 1), 0);
+  if (days > 0) {
+    for (const n of names) {
+      const real = hasRealSales(n);
+      const o = OUTLETS.find((x) => x.name === n);
+      for (const [m, a, b] of ranges) {
+        const s = !real && SHOW_SAMPLE && o ? shares(n, m) : null;
+        for (let d = a; d <= b; d++) {
+          if (real) {
+            const by = realHoursBy(n, m, d);
+            if (by) for (const k of HOUR_KEYS) by[k as HourPlatform]?.forEach((v, h) => (sum[h][k] += v));
+          } else if (s && o) {
+            const hrs = hourSales(o, m, d);
+            HOURS.forEach((h, i) => {
+              for (const k of HOUR_KEYS) sum[h][k] += hrs[i] * s[k];
+            });
+          }
+        }
+      }
+    }
+  }
+  const has = (h: number) => HOUR_KEYS.some((k) => sum[h][k] > 0);
+  const first = Math.min(HOURS[0], ...Array.from({ length: 24 }, (_, h) => (has(h) ? h : 24)));
+  const last = Math.max(HOURS[HOURS.length - 1], ...Array.from({ length: 24 }, (_, h) => (has(h) ? h : -1)));
+  const out: ChannelTrendPoint[] = [];
+  for (let h = first; h <= last; h++) {
+    if (!hourIn(h, time)) continue;
+    const p: ChannelTrendPoint = { id: String(h), label: String(h), sub: hourLabel(h) }; // 24-hour number on the axis, 12-hour clock in the tooltip
+    for (const k of HOUR_KEYS) p[k] = Math.round(conv(CHANNELS.find((c) => c.key === k)!, metric, days ? sum[h][k] / days : 0));
+    out.push(p);
+  }
+  return out;
+}
+
+// The days inside the ranges, one bar each (the day of the month, with the month added when the ranges cover more than one).
+export function channelDaysIn(names: string[], ranges: Range[], metric: Metric): ChannelTrendPoint[] {
+  const out: ChannelTrendPoint[] = [];
+  const many = ranges.length > 1;
+  for (const [m, a, b] of ranges) {
+    for (let d = a; d <= b; d++) {
+      const sum = zero();
+      for (const n of names) {
+        const v = over(n, [[m, d, d]], metric);
+        for (const k of CHANNEL_KEYS) sum[k] += v[k];
+      }
+      const p: ChannelTrendPoint = { id: `${m}-${d}`, label: many ? `${d} ${MONTHS[m]}` : String(d), sub: DOW[new Date(Date.UTC(YEAR, m, d)).getUTCDay()] };
+      for (const k of CHANNEL_KEYS) p[k] = Math.round(sum[k]);
+      out.push(p);
+    }
   }
   return out;
 }

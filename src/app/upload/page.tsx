@@ -2,7 +2,7 @@
 
 import { SHOW_SAMPLE } from "@/lib/flags";
 import { OtherNamesNote } from "@/components/other-names-note";
-import { Receipt, Upload as UploadIcon } from "lucide-react";
+import { Upload as UploadIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { ChannelLogo } from "@/components/channel-parts";
@@ -36,30 +36,34 @@ import { cn } from "@/lib/utils";
 
 // Where each file comes from. The page detects the type of every file by itself, so a card is only a place to drop files
 // and a count of what is loaded. The logo says which system the file is exported from.
-type Logo = { type: "img"; src: string; name: string } | { type: "channels" };
-const SOURCES: { kind: Kind; title: string; hint: string; accept: string; required: boolean; logo: Logo; loaded: (d: Day) => boolean }[] = [
+type Logo = { type: "img"; src: string; name: string } | { type: "channels" } | { type: "channel"; key: ChannelKey };
+// `id` is only set where several cards share one kind (the four platforms all take "Sales by channel" files): it keeps their keys and drop highlights apart.
+const SOURCES: { kind: Kind; id?: string; title: string; hint: string; accept: string; required: boolean; logo: Logo; loaded: (d: Day) => boolean }[] = [
   { kind: "sales", title: "POS sales", hint: "Product Sales Listing, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/zeoniq.png", name: "Zeoniq" }, loaded: (d) => !!d.sales },
   { kind: "stockcount", title: "Stock count", hint: "Stock Count Raw Materials, AM and PM, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => !!d.nCounts },
   { kind: "movement", title: "Stock movement", hint: "Movement Details Raw Materials, .xlsx", accept: ".xlsx,.xls", required: true, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => hasMv(d) },
   { kind: "grn", title: "GRN, goods received", hint: "Goods Received Note, .pdf", accept: ".pdf", required: false, logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" }, loaded: (d) => nGrns(d) > 0 },
-  { kind: "channels", title: "Sales by channel", hint: "App, Grab, Shopee or FoodPanda export, .xlsx or .csv", accept: ".csv,.xlsx,.xls", required: false, logo: { type: "channels" }, loaded: (d) => !!(d.channels || d.platforms) },
+  // One card for each platform. The page still detects the platform from the file itself, so a file dropped on the wrong card is read as what it is.
+  { kind: "channels", id: "channels-app", title: "App sales", hint: "Order export of the US Pizza App, .xlsx or .csv", accept: ".csv,.xlsx,.xls", required: false, logo: { type: "channel", key: "app" }, loaded: (d) => channelsOf(d).includes("app") },
+  { kind: "channels", id: "channels-grab", title: "GrabFood sales", hint: "GrabFood order export, .xlsx or .csv", accept: ".csv,.xlsx,.xls", required: false, logo: { type: "channel", key: "grab" }, loaded: (d) => channelsOf(d).includes("grab") },
+  { kind: "channels", id: "channels-shopee", title: "ShopeeFood sales", hint: "ShopeeFood order export, .xlsx or .csv", accept: ".csv,.xlsx,.xls", required: false, logo: { type: "channel", key: "shopee" }, loaded: (d) => channelsOf(d).includes("shopee") },
+  { kind: "channels", id: "channels-panda", title: "foodpanda sales", hint: "foodpanda financial statement or order history, .xlsx or .csv", accept: ".csv,.xlsx,.xls", required: false, logo: { type: "channel", key: "panda" }, loaded: (d) => channelsOf(d).includes("panda") },
   { kind: "checklist", title: "Checklists", hint: "Checklist Reports, .xlsx", accept: ".xlsx,.xls", required: false, logo: { type: "img", src: "/logos/treeams.png", name: "TreeAMS" }, loaded: () => false },
 ];
 // The cards are grouped by the system the files come from, so a person finds the right place by its label. The order is the order on the page.
 // Each group is a panel whose heading carries the logo of its system (the channels show all four), so a person tells the sections apart by
-// the logo before reading a word. The logo is the only colour a panel has; Sales by items is the exception and takes the brand red.
+// the logo before reading a word. The logo is the only colour a panel has.
 const GROUPS: { id: string; title: string; hint: string; kinds: Kind[]; logo: Logo }[] = [
   { id: "codemax", title: "Codemax", hint: "Stock and deliveries: stock count, stock movement and goods received notes.", kinds: ["stockcount", "movement", "grn"], logo: { type: "img", src: "/logos/codemax.png", name: "Codemax" } },
-  { id: "pos", title: "POS (Zeoniq)", hint: "What the till sold each day.", kinds: ["sales"], logo: { type: "img", src: "/logos/zeoniq.png", name: "Zeoniq" } },
-  { id: "channels", title: "Other channels", hint: "Sales of the US Pizza App, GrabFood, ShopeeFood and foodpanda.", kinds: ["channels"], logo: { type: "channels" } },
+  { id: "pos", title: "POS (Zeoniq)", hint: "What the till sold each day, and what each item sold.", kinds: ["sales"], logo: { type: "img", src: "/logos/zeoniq.png", name: "Zeoniq" } },
+  { id: "channels", title: "Other channels", hint: "Sales and items of the US Pizza App, GrabFood, ShopeeFood and foodpanda.", kinds: ["channels"], logo: { type: "channels" } },
   { id: "treeams", title: "TreeAMS", hint: "Checklist reports.", kinds: ["checklist"], logo: { type: "img", src: "/logos/treeams.png", name: "TreeAMS" } },
 ];
 
-// Sales by items, one parser for every channel. This is the layout only: the cards take no files yet, and each one says so. When a parser is
-// built, its card moves into the group above that owns its system and gets a Kind like the cards in SOURCES.
+// The item cards of the delivery platforms, under the Items divider of Other channels (the POS item parser is live and sits with the POS).
+// This is the layout only: these cards take no files yet, and each one says so. When a parser is built, its card gets a Kind like the cards in SOURCES.
 type ItemLogo = { type: "img"; src: string; name: string } | { type: "channel"; key: ChannelKey };
 const ITEM_SOURCES: { id: string; title: string; hint: string; logo: ItemLogo }[] = [
-  { id: "pos", title: "POS items", hint: "Sales Details Report (one line for each item on a bill), .xlsx", logo: { type: "img", src: "/logos/zeoniq.png", name: "Zeoniq" } },
   { id: "app", title: "US Pizza App items", hint: "Item export of the App, format to be confirmed", logo: { type: "channel", key: "app" } },
   { id: "grab", title: "GrabFood items", hint: "Item export of GrabFood, format to be confirmed", logo: { type: "channel", key: "grab" } },
   { id: "shopee", title: "ShopeeFood items", hint: "Item export of ShopeeFood, format to be confirmed", logo: { type: "channel", key: "shopee" } },
@@ -123,6 +127,8 @@ function SourceCard({ source, loadedText, names, over, setOver, onFiles, disable
       <div className="flex min-h-8 items-start justify-between gap-3">
         {source.logo.type === "img" ? (
           <SourceLogo src={source.logo.src} name={source.logo.name} />
+        ) : source.logo.type === "channel" ? (
+          <ChannelLogo channel={CHANNEL_BY_KEY[source.logo.key]} size="chip" />
         ) : (
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {CHANNEL_LOGOS.map((c) => (
@@ -168,12 +174,11 @@ function SourceCard({ source, loadedText, names, over, setOver, onFiles, disable
 }
 
 // One group of cards: a panel with a heading strip. The strip carries the system's logo large on the left, the title and a line under it,
-// and a count on the right. `items` is the Sales by items group: brand red instead of grey and a dashed edge, so it reads as a different kind
-// of section (not built yet) from the system groups.
-function GroupPanel({ id, title, hint, mark, chip, items, children }: { id: string; title: string; hint: string; mark: React.ReactNode; chip: string; items?: boolean; children: React.ReactNode }) {
+// and a count on the right. `cols` is 4 for the group that lines the four platforms up in columns (Sales above Items).
+function GroupPanel({ id, title, hint, mark, chip, cols = 3, children }: { id: string; title: string; hint: string; mark: React.ReactNode; chip: string; cols?: 3 | 4; children: React.ReactNode }) {
   return (
-    <div role="group" aria-labelledby={`up-${id}`} className={cn("overflow-hidden rounded-2xl border bg-card/50 shadow-sm", items && "border-dashed border-primary/50 bg-primary/[0.03]")}>
-      <div className={cn("flex flex-wrap items-center gap-x-5 gap-y-2 border-b px-5 py-3", items ? "border-primary/30 bg-primary/10" : "bg-muted/60")}>
+    <div role="group" aria-labelledby={`up-${id}`} className="overflow-hidden rounded-2xl border bg-card/50 shadow-sm">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-b bg-muted/60 px-5 py-3">
         <div className="flex min-h-11 max-w-full min-w-28 items-center gap-2">{mark}</div>
         <div className="min-w-0 flex-1 basis-60">
           <h2 id={`up-${id}`} className="text-lg leading-tight font-semibold">
@@ -181,9 +186,19 @@ function GroupPanel({ id, title, hint, mark, chip, items, children }: { id: stri
           </h2>
           <p className="text-sm text-muted-foreground">{hint}</p>
         </div>
-        <span className={cn("shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-medium tabular-nums", items ? "border-primary/40 text-primary" : "bg-background text-muted-foreground")}>{chip}</span>
+        <span className="shrink-0 rounded-full border bg-background px-2.5 py-0.5 text-xs font-medium tabular-nums text-muted-foreground">{chip}</span>
       </div>
-      <div className="grid gap-4 p-5 sm:grid-cols-2 lg:grid-cols-3">{children}</div>
+      <div className={cn("grid gap-4 p-5 sm:grid-cols-2", cols === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3")}>{children}</div>
+    </div>
+  );
+}
+
+// A label with a line after it, across the whole grid of a panel, to split it into parts (Sales, Items).
+function GroupDivider({ label }: { label: string }) {
+  return (
+    <div role="presentation" className="col-span-full flex items-center gap-3 not-first:mt-2">
+      <span className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">{label}</span>
+      <span aria-hidden className="h-px flex-1 bg-border" />
     </div>
   );
 }
@@ -212,7 +227,7 @@ function ItemSourceCard({ source }: { source: (typeof ITEM_SOURCES)[number] }) {
 export default function Upload() {
   const { store, checklist, fileNames, handleFiles, loadSample, clearAll, status, progress, requests, deleteDay, requestDelete, bounds, hidden } = useData();
   const { isAdmin } = useAuth();
-  const [over, setOver] = useState<Kind | null>(null);
+  const [over, setOver] = useState<string | null>(null); // the card a file is being dragged over: its id, or its kind
   const [q, setQ] = useState("");
   const [show, setShow] = useState("all");
   const [span, setSpan] = useState<DateSpan>(todaySpan);
@@ -350,40 +365,37 @@ export default function Upload() {
               ))}
             </span>
           );
+          // The POS item parser is live and sits with the POS; the platforms' item cards sit under the Items divider of Other channels.
+          const withPosItems = g.id === "pos";
+          const withPlatformItems = g.id === "channels";
+          const total = cards.length + (withPosItems ? 1 : 0) + (withPlatformItems ? ITEM_SOURCES.length : 0);
           return (
-            <GroupPanel key={g.id} id={g.id} title={g.title} hint={g.hint} mark={mark} chip={`${cards.length} ${cards.length === 1 ? "file type" : "file types"}`}>
-              {cards.map((s) => (
-                <SourceCard key={s.kind} source={s} loadedText={loaded(s)} names={fileNames[s.kind]} over={over === s.kind} setOver={(on) => setOver(on ? s.kind : null)} onFiles={(f) => void handleFiles(f)} disabled={!!progress} />
-              ))}
+            <GroupPanel key={g.id} id={g.id} title={g.title} hint={g.hint} mark={mark} chip={`${total} ${total === 1 ? "file type" : "file types"}`} cols={withPlatformItems ? 4 : 3}>
+              {withPlatformItems ? <GroupDivider label="Sales" /> : null}
+              {cards.map((s) => {
+                const cardId = s.id ?? s.kind;
+                // The four platform cards share one kind, so the files added this visit are told by the page's status line and toast, not listed on each card.
+                return <SourceCard key={cardId} source={s} loadedText={loaded(s)} names={s.logo.type === "channel" ? [] : fileNames[s.kind]} over={over === cardId} setOver={(on) => setOver(on ? cardId : null)} onFiles={(f) => void handleFiles(f)} disabled={!!progress} />;
+              })}
+              {withPosItems ? (
+                <ItemSalesUploadCard
+                  title="POS items"
+                  hint="Sales Details Report (one line for each item on a bill), .xlsx"
+                  logo={{ src: "/logos/zeoniq.png", name: "Zeoniq" }}
+                  onDays={(ids, saved) => (saved ? loadItemDays() : setItemRead((cur) => new Set([...cur, ...ids])))}
+                />
+              ) : null}
+              {withPlatformItems ? (
+                <>
+                  <GroupDivider label="Items" />
+                  {ITEM_SOURCES.map((s) => (
+                    <ItemSourceCard key={s.id} source={s} />
+                  ))}
+                </>
+              ) : null}
             </GroupPanel>
           );
         })}
-        <GroupPanel
-          items
-          id="items"
-          title="Sales by items"
-          hint="One item parser for every channel: what each item sold, at the till and on each platform. The POS parser is live, the platform parsers come next."
-          mark={
-            <span className="flex size-11 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-              <Receipt aria-hidden className="size-6" />
-            </span>
-          }
-          chip={itemDbOn ? "POS items live" : "POS items: read only"}
-        >
-          {ITEM_SOURCES.map((s) =>
-            s.id === "pos" && s.logo.type === "img" ? (
-              <ItemSalesUploadCard
-                key={s.id}
-                title={s.title}
-                hint={s.hint}
-                logo={{ src: s.logo.src, name: s.logo.name }}
-                onDays={(ids, saved) => (saved ? loadItemDays() : setItemRead((cur) => new Set([...cur, ...ids])))}
-              />
-            ) : (
-              <ItemSourceCard key={s.id} source={s} />
-            ),
-          )}
-        </GroupPanel>
         <p className="text-xs text-muted-foreground">The three required files for the same outlet and date make a day complete: POS sales, stock count and stock movement. A GRN is a delivery record, so it is optional, and a day without one is a day with no delivery. Sales by channel and checklists are optional too. Upload a week of files to build the history. You can also drop files on a card.</p>
         <div className="flex flex-wrap gap-2">
           {SHOW_SAMPLE ? (

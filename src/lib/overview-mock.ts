@@ -23,7 +23,7 @@ export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "
 export const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export { REGION_LABEL } from "@/lib/outlet-locations";
 
-const HOURS = Array.from({ length: 13 }, (_, i) => i + 10); // 10am to 10pm
+export const HOURS = Array.from({ length: 13 }, (_, i) => i + 10); // 10am to 10pm
 export const hourLabel = (h: number) => (h === 0 ? "12am" : h === 12 ? "12pm" : h > 12 ? `${h - 12}pm` : `${h}am`);
 
 // A small deterministic random number in [0, 1) for a given text.
@@ -84,7 +84,7 @@ export function sumDays(o: Profile, m: number, d1: number, d2: number): number {
 export const fcPct = (o: Profile, m: number) => +(29.5 + (rnd(`fc${o.name}${m}`) - 0.5) * 3 + o.fcBias).toFixed(1);
 const conv = (o: Profile, metric: Metric, sales: number) => (metric === "sales" ? sales : Math.round(sales / o.price));
 
-function hourSales(o: Profile, m: number, d: number): number[] {
+export function hourSales(o: Profile, m: number, d: number): number[] {
   if (!SHOW_SAMPLE) return HOURS.map(() => 0); // no file gives sales by hour, so without the flag the hours stay empty
   const total = daySales(o, m, d);
   const weekend = [0, 5, 6].includes(dowOf(m, d));

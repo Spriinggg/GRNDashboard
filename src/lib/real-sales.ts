@@ -19,8 +19,10 @@ const num = (v: string | null | undefined) => (v == null ? 0 : Number(v) || 0);
 
 // outlet key (norm of the name) -> month * 100 + day -> channels
 let index = new Map<string, Map<number, RealDay>>();
-// The same keys -> net sales of each hour 0 to 23, from the files that name a time of day (Grab, Shopee and the FoodPanda order export).
-let hoursIndex = new Map<string, Map<number, number[]>>();
+// The same keys -> net sales of each hour 0 to 23 for each platform, from the files that name a time of day (Grab, Shopee, the App orders and the FoodPanda order export).
+export type HourPlatform = "grab" | "shopee" | "app" | "panda";
+export type DayHours = Partial<Record<HourPlatform, number[]>>;
+let hoursIndex = new Map<string, Map<number, DayHours>>();
 // Days that hold only the Shopee fees of an invoice and no sales at all: outlet key + "|" + month * 100 + day. They are real figures, but they
 // must not read as a day with sales (a day that was uploaded).
 let feeOnly = new Set<string>();
@@ -72,24 +74,24 @@ function overlayShopeeInvoices(next: Map<string, Map<number, RealDay>>, invoices
 /** Rebuilds the figures from the store, and from the Shopee invoices when they are given. Returns the new version. */
 export function setRealSales(store: Store, invoices: InvoiceRow[] = []): number {
   const next = new Map<string, Map<number, RealDay>>();
-  const nextHours = new Map<string, Map<number, number[]>>();
+  const nextHours = new Map<string, Map<number, DayHours>>();
   for (const day of Object.values(store)) {
     const [dd, mm, yyyy] = day.date.split("/").map(Number);
     if (yyyy !== YEAR || !mm || !dd) continue;
-    // The hours of Grab, Shopee and FoodPanda orders, added together for the day.
-    const hrs = Array.from({ length: 24 }, () => 0);
-    let hasHours = false;
-    for (const key of ["grab", "shopee", "panda"] as const) {
-      for (const [h, v] of Object.entries(day.platforms?.[key]?.hours ?? {})) {
-        hrs[+h] += num(v.netSales);
-        hasHours = true;
-      }
+    // The hours of the Grab, Shopee and FoodPanda orders, kept for each platform.
+    const dayHours: DayHours = {};
+    for (const key of ["grab", "shopee", "apps", "panda"] as const) {
+      const entries = Object.entries(day.platforms?.[key]?.hours ?? {});
+      if (!entries.length) continue;
+      const hrs = Array.from({ length: 24 }, () => 0);
+      for (const [h, v] of entries) hrs[+h] += num(v.netSales);
+      dayHours[key === "apps" ? "app" : key] = hrs;
     }
-    if (hasHours) {
+    if (Object.keys(dayHours).length) {
       const hk = norm(day.outlet);
       let hd = nextHours.get(hk);
       if (!hd) nextHours.set(hk, (hd = new Map()));
-      hd.set(keyOf(mm - 1, dd), hrs);
+      hd.set(keyOf(mm - 1, dd), dayHours);
     }
     const rec: RealDay = {};
     const p = day.platforms;
@@ -138,7 +140,25 @@ export function setRealSales(store: Store, invoices: InvoiceRow[] = []): number 
 }
 
 /** Net sales of each hour (0 to 23) of one day from the Grab, Shopee and FoodPanda orders, or null when no file with order times was uploaded for it. */
-export const realHours = (outlet: string, m: number, d: number): number[] | null => hoursIndex.get(norm(outlet))?.get(keyOf(m, d)) ?? null;
+export const realHours = (outlet: string, m: number, d: number): number[] | null => {
+  const by = realHoursBy(outlet, m, d);
+  if (!by) return null;
+  const sum = Array.from({ length: 24 }, () => 0);
+  // The App's own orders are left out so the Overview hours stay the delivery platforms only, as before.
+  let any = false;
+  for (const [k, arr] of Object.entries(by)) {
+    if (k === "app") continue;
+    any = true;
+    arr?.forEach((v, h) => (sum[h] += v));
+  }
+  return any ? sum : null;
+};
+
+/** The same hours, kept apart for each platform (a platform with no order times that day is missing), or null when none has any. */
+export const realHoursBy = (outlet: string, m: number, d: number): DayHours | null => hoursIndex.get(norm(outlet))?.get(keyOf(m, d)) ?? null;
+
+/** True when any uploaded day holds hours, so a page knows the hour view can show real figures. */
+export const hasRealHours = () => hoursIndex.size > 0;
 
 /** True when any day of this outlet has uploaded sales. */
 export const hasRealSales = (outlet: string) => index.has(norm(outlet));

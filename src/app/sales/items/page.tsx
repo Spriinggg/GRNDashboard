@@ -3,23 +3,24 @@
 import { ArrowLeft, ArrowRight, BookOpen, CalendarDays, ChevronRight, Gift, Info, Layers, Receipt, Scale, Store } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ChannelLogo } from "@/components/channel-parts";
-import { BasketTrend, CAT_METRICS, CATEGORY_COLORS, CategoryStack, Change, ItemMonths, Likely, PartnerList, PartnerScatter, TopItems, type CatMetric, type Measure, type PartnerSort } from "@/components/item-sales-charts";
+import { BasketTrend, CAT_METRICS, CATEGORY_COLORS, CategoryBars, CategoryStack, Change, ItemMonths, Likely, PartnerList, PartnerScatter, TopItems, type CatMetric, type Measure, type PartnerSort } from "@/components/item-sales-charts";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import type { Preset } from "@/components/dashboard-parts";
 import { FilterSearchSelect, FilterSelect, type SelectOption } from "@/components/filter-select";
 import { Kpis } from "@/components/kpi-strip";
+import { useData } from "@/components/data-provider";
 import { PageHeader } from "@/components/page-header";
+import { PageSkeleton } from "@/components/page-skeleton";
 import { Chip, FilterBar, FilterSearch } from "@/components/sales-ui";
 import { SortHead, TablePagination } from "@/components/table-parts";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useTableView } from "@/hooks/use-table-view";
 import { NO_SPAN, fromIso, isOpen, spanText, type DateSpan } from "@/lib/date-span";
 import { todayIso } from "@/lib/today";
 import { CHANNELS } from "@/lib/channel-mock";
-import { ITEM_CHANNELS, ITEM_SALES_READY, groupOf, mergeItemSales, monthEnd, monthLong, monthShort, monthStart, rm, short, qty, rmShort, rmu, spanToRange, sum, units, useBaskets, useItemSales } from "@/lib/item-sales";
+import { ITEM_CHANNELS, ITEM_SALES_READY, SHOW_DUMMY, groupOf, mergeItemSales, monthEnd, monthLong, monthShort, monthStart, rm, short, qty, rmShort, rmu, spanToRange, sum, units, useBaskets, useItemSales } from "@/lib/item-sales";
 import type { ItemChannel, ItemRow, ItemSalesData } from "@/lib/item-sales";
 import { cn } from "@/lib/utils";
 
@@ -85,6 +86,7 @@ function NotImplemented() {
 
 export default function ItemSalesPage() {
   const { byChannel, error, ready } = useItemSales();
+  const { load } = useData();
   const [channel, setChannel] = useState<ChannelChoice>("all");
   const loaded = useMemo(() => ITEM_CHANNELS.map((c) => c.key).filter((k) => byChannel[k]), [byChannel]);
   // The figures on the page: the channel picked, or every loaded channel added together.
@@ -96,6 +98,8 @@ export default function ItemSalesPage() {
   const grouped = useMemo(() => (data ? { items: data.items.map((it): ItemRow => ({ ...it, category: groupOf(it.category), sub: it.category })) } : null), [data]);
   const picked = ITEM_CHANNELS.find((c) => c.key === channel);
   const source = channel === "all" ? (loaded.length > 1 ? "every loaded channel" : "the Zeoniq receipts") : channel === "pos" ? "the Zeoniq receipts" : picked!.label;
+  // While the item sales are still being read, the same page skeleton and loading ring as the other pages.
+  if (!error && !ready && (ITEM_SALES_READY || SHOW_DUMMY)) return <PageSkeleton load={load} />;
   return (
     <>
       <PageHeader
@@ -107,19 +111,13 @@ export default function ItemSalesPage() {
           </>
         }
       />
-      {!ITEM_SALES_READY ? (
+      {!ITEM_SALES_READY && !SHOW_DUMMY ? (
         <NotImplemented />
       ) : error ? (
         <Card className="p-6">
           <p className="font-semibold">The item sales could not be read</p>
           <p className="text-sm text-muted-foreground">{error}. Check that you are signed in and that the item sales tables exist in Supabase.</p>
         </Card>
-      ) : !ready ? (
-        <div className="flex flex-col gap-5" aria-busy="true" aria-label="Loading item sales">
-          <Skeleton className="h-24 rounded-xl" />
-          <Skeleton className="h-28 rounded-xl" />
-          <Skeleton className="h-96 rounded-xl" />
-        </div>
       ) : !data || !grouped ? (
         <>
           <FilterBar active={[{ key: "ch", label: `Channel: ${picked?.label ?? ""}`, onClear: () => setChannel("all") }]} onClearAll={() => setChannel("all")}>
@@ -128,7 +126,7 @@ export default function ItemSalesPage() {
           <Card className="p-6">
             <p className="font-semibold">{picked?.label} item sales are not loaded yet</p>
             <p className="text-sm text-muted-foreground">
-              This channel has no item file yet. Its item parser is a card under Sales by items on Upload data, and it will show here as soon as its first files are uploaded. Choose All channels or POS (Zeoniq) to see the items that are loaded.
+              This channel has no item file yet. Its item parser is a card under Items in Other channels on Upload data, and it will show here as soon as its first files are uploaded. Choose All channels or POS (Zeoniq) to see the items that are loaded.
             </p>
           </Card>
         </>
@@ -257,6 +255,8 @@ function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { mon
     return { net, u };
   }, [base, categories, months]);
   const shownMonths = months.slice(from, to + 1);
+  // One month only: a stacked column would be a single lonely column, so the chart shows a plain bar for each category instead.
+  const oneMonth = shownMonths.length === 1;
   // Only categories that sold something in the months chosen are drawn and listed.
   const liveCats = categories.filter((c) => perCat.net[c].slice(from, to + 1).some((v) => v > 0));
   const viewCat = liveCats.includes(view) ? view : (liveCats[0] ?? "");
@@ -519,9 +519,13 @@ function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { mon
               <p className="mt-1 text-xs text-muted-foreground">
                 {level === 2
                   ? `${drillItem}, month by month, ${rangeLabel}. Columns are ${cm === "units" ? "units" : "net sales"}, the line is RM per unit.`
-                  : `${CAT_METRICS.find((x) => x.value === cm)!.title} by month, ${rangeLabel}. ${
-                      level === 0 ? `${viewCat} is at the bottom of each column. Click a column or a name to open that category.` : `The ${itemNames.length - (rest.length ? 1 : 0)} biggest items of ${viewCat}, the rest together. Click an item to open it.`
-                    }`}{" "}
+                  : oneMonth
+                    ? `${CAT_METRICS.find((x) => x.value === cm)!.title} in ${monthLong(shownMonths[0])}, biggest first. ${
+                        level === 0 ? "Click a bar or a name to open that category." : `The ${itemNames.length - (rest.length ? 1 : 0)} biggest items of ${viewCat}, the rest together. Click an item to open it.`
+                      }`
+                    : `${CAT_METRICS.find((x) => x.value === cm)!.title} by month, ${rangeLabel}. ${
+                        level === 0 ? `${viewCat} is at the bottom of each column. Click a column or a name to open that category.` : `The ${itemNames.length - (rest.length ? 1 : 0)} biggest items of ${viewCat}, the rest together. Click an item to open it.`
+                      }`}{" "}
                 {level > 0 ? "Press Escape or Back to go up." : ""}
               </p>
             </div>
@@ -538,7 +542,13 @@ function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { mon
                 </p>
               </>
             ) : level === 1 ? (
-              <CategoryStack months={shownMonths} categories={itemNames} focus={itemNames[0] ?? ""} values={itemValues} metric={cm} onPick={pickItem} noun="item" />
+              oneMonth ? (
+                <CategoryBars month={shownMonths[0]} categories={itemNames} focus={itemNames[0] ?? ""} values={itemValues} metric={cm} onPick={pickItem} noun="item" />
+              ) : (
+                <CategoryStack months={shownMonths} categories={itemNames} focus={itemNames[0] ?? ""} values={itemValues} metric={cm} onPick={pickItem} noun="item" />
+              )
+            ) : oneMonth ? (
+              <CategoryBars month={shownMonths[0]} categories={liveCats} focus={viewCat} values={chartValues} metric={cm} onPick={pickCategory} colors={CATEGORY_COLORS} />
             ) : (
               <CategoryStack months={shownMonths} categories={liveCats} focus={viewCat} values={chartValues} metric={cm} onPick={pickCategory} colors={CATEGORY_COLORS} />
             )}

@@ -20,9 +20,9 @@ export type PlatformHours = Record<string, { records: number; netSales: Decimal 
 /** One outlet on one day. amounts: a stated figure, or null when the source never stated it (never RM 0). */
 export type PlatformDay = { outlet: string; date: string; records: number; amounts: Record<MoneyKey, Decimal | null>; hours?: PlatformHours };
 
-// Grab ("Created On"), Shopee ("Complete Time") and the FoodPanda order export ("Order received at") name a time of day. The FoodPanda
-// financial document, the POS listing and the App file do not (the App's "Order Date" has not been seen with a time).
-const HOURLY: readonly string[] = ["Grab", "Shopee", "FoodPanda"];
+// Grab ("Created On"), Shopee ("Complete Time"), the App file ("Order Date", written as 2026-01-01 07:10:19) and the FoodPanda order export
+// ("Order received at") name a time of day. The FoodPanda financial document and the POS listing do not.
+const HOURLY: readonly string[] = ["Grab", "Shopee", "Apps", "FoodPanda"];
 
 /** The time of day written in a date cell as { hour, midnight }, or null when the cell has no time. A date-only cell is read as 00:00. */
 export function timeOfDay(value: unknown): { hour: number; midnight: boolean } | null {
