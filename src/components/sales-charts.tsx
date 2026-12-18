@@ -67,7 +67,7 @@ export function TrendLines({ data, keys, mode, hot, metric, label }: { data: Tre
 
 // Sales per day, stacked by channel. The year view has a bar for each month, the month view a bar for each day. Select a bar
 // in the year view to open that month. The tooltip names each channel with its logo.
-export function ChannelStack({ data, keys, focus, metric, label, unit, onPick }: { data: ChannelTrendPoint[]; keys: ChannelKey[]; focus: ChannelKey | null; metric: Metric; label: string; unit: string; onPick?: (id: string) => void }) {
+export function ChannelStack({ data, keys, focus, metric, label, unit, onPick, xText, yText }: { data: ChannelTrendPoint[]; keys: ChannelKey[]; focus: ChannelKey | null; metric: Metric; label: string; unit: string; onPick?: (id: string) => void; xText?: string; yText?: string }) {
   const reduce = useReducedMotion();
   const pick = (d: unknown) => {
     const p = d as { payload?: { id: string }; id?: string };
@@ -79,8 +79,8 @@ export function ChannelStack({ data, keys, focus, metric, label, unit, onPick }:
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 16 ? 1 : 0} height={X_H} label={xTitle(onPick ? `Month, ${YEAR}` : "Day")} />
-          <YAxis tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle(perDay(metric))} tickFormatter={yTick(metric)} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 16 ? Math.ceil(data.length / (data.some((d) => d.label.length > 3) ? 8 : 16)) - 1 : 0} height={X_H} label={xTitle(xText ?? (onPick ? `Month, ${YEAR}` : "Day"))} />
+          <YAxis tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle(yText ?? (unit.startsWith("total for the month") ? (metric === "sales" ? "Net sales a month (RM)" : "Pizzas sold a month (qty)") : perDay(metric)))} tickFormatter={yTick(metric)} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}
             content={(p) => {

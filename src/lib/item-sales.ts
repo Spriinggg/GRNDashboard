@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { DateSpan } from "@/lib/date-span";
 import { supabase } from "@/lib/supabase";
+import { DUMMY_ITEM_SALES } from "@/lib/item-sales-dummy";
 
 // Item sales from the Zeoniq receipt reports, added up for the whole chain: one row for each item, with a figure for each month.
 // The file is public/data/item-sales.json (built by a script from the receipt reports, see its `source` field). It is small, so it is read
@@ -47,6 +48,8 @@ export const short = (n: number) => (n >= 1e6 ? `${Math.round(n / 1e4) / 100}m` 
 // The page reads Supabase (supabase/migrations/20261214035644_create_item_sales.sql). Without Supabase (no .env) there is nothing to read: the page ships
 // empty with a notice and nothing is fetched.
 export const ITEM_SALES_READY = !!supabase;
+// Local dev server with no Supabase: show made-up sample figures (marked "Sample data") instead of an empty page. Never in a production build.
+export const SHOW_DUMMY = !supabase && process.env.NODE_ENV !== "production";
 
 export type ItemChannel = "pos" | "app" | "grab" | "shopee" | "panda";
 export const ITEM_CHANNELS: { key: ItemChannel; label: string; platform: string | null }[] = [
@@ -92,7 +95,8 @@ export function useItemSales() {
   const [state, setState] = useState<{ byChannel: Partial<Record<ItemChannel, ItemSalesData>>; error: string | null; ready: boolean }>({ byChannel: {}, error: null, ready: false });
   useEffect(() => {
     if (!ITEM_SALES_READY || !supabase) {
-      setState({ byChannel: {}, error: null, ready: true });
+      // No Supabase: empty, except on the local dev server, which shows made-up sample figures so the layout can be looked at.
+      setState({ byChannel: SHOW_DUMMY ? { pos: DUMMY_ITEM_SALES } : {}, error: null, ready: true });
       return;
     }
     let live = true;

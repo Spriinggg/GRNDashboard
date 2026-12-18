@@ -155,6 +155,47 @@ export function CategoryStack({ months, categories, focus, values, metric, onPic
   );
 }
 
+// The same figures for ONE month: a plain bar for each category (or item), biggest first, instead of a stack with a single lonely column.
+export function CategoryBars({ month, categories, focus, values, metric, onPick, noun = "category", colors }: { month: string; categories: string[]; focus: string; values: Record<string, (number | null)[]>; metric: CatMetric; onPick: (c: string) => void; noun?: string; colors?: Record<string, string> }) {
+  const reduce = useReducedMotion();
+  const title = CAT_METRICS.find((x) => x.value === metric)!.title;
+  const data = categories.map((c) => ({ name: c, v: values[c]?.[0] ?? 0 })).sort((a, b) => b.v - a.v);
+  const fill = (c: string) => colors?.[c] ?? categoryShade(categories, focus, c);
+  return (
+    <>
+      <div role="img" aria-label={`${title} in ${monthShort(month)}, one bar for each ${noun}, biggest first.`} className="h-[340px]">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data} margin={{ top: 22, right: 12, bottom: 0, left: 0 }}>
+            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <XAxis dataKey="name" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} interval={0} label={xTitle(`${noun[0].toUpperCase()}${noun.slice(1)}, ${monthShort(month)} ${month.slice(0, 4)}`)} />
+            <YAxis tick={axis} tickLine={false} axisLine={false} width={66} label={yTitle(metric === "net" ? "Net sales (RM)" : metric === "units" ? "Units sold (qty)" : "Share of net sales (%)")} tickFormatter={catAxis(metric)} domain={metric === "share" ? [0, 100] : [0, "auto"]} />
+            <Tooltip
+              cursor={{ fill: "var(--muted)" }}
+              content={(p) => {
+                const { active, payload } = p as unknown as { active?: boolean; payload?: { payload: { name: string; v: number } }[] };
+                const d = active && payload?.[0]?.payload;
+                if (!d) return null;
+                return (
+                  <div style={box} className="min-w-44 px-3 py-2.5 shadow-sm">
+                    <p className="mb-1 font-semibold">{d.name}</p>
+                    <p className="flex justify-between gap-6 tabular-nums"><span>{title}</span>{catFmt(metric, d.v)}</p>
+                  </div>
+                );
+              }}
+            />
+            <Bar dataKey="v" maxBarSize={72} radius={[4, 4, 0, 0]} isAnimationActive={!reduce} cursor="pointer" onClick={(d) => onPick((d as unknown as { name: string }).name)} label={{ position: "top", fontSize: 12, fill: "var(--foreground)", formatter: (v: unknown) => (metric === "net" ? `RM ${short(Number(v))}` : metric === "units" ? short(Number(v)) : `${Number(v).toFixed(1)}%`) }}>
+              {data.map((d) => (
+                <Cell key={d.name} fill={fill(d.name)} />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <CategoryLegend categories={data.map((d) => d.name)} focus={focus} onPick={onPick} colors={colors} />
+    </>
+  );
+}
+
 // One item through the months (the last level of the drill-down): columns for net sales or units, and a line for RM per unit on its own axis.
 export function ItemMonths({ months, net, units: u, outlets, metric }: { months: string[]; net: number[]; units: number[]; outlets: number[]; metric: "net" | "units" }) {
   const reduce = useReducedMotion();
