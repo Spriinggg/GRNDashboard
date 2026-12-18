@@ -1,4 +1,4 @@
-# US Pizza Food Control
+# US Pizza Operations Hub
 
 Next.js (App Router, TypeScript) dashboard for daily inventory and food cost variance. Excel files are parsed in the browser and the results are saved to Supabase (`datasets` table).
 

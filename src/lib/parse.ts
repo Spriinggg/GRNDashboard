@@ -91,7 +91,11 @@ export function ensure(store: Store, key: string, disp: unknown, date: string): 
     return { ok: norm(disp), outlet: clean(disp), date, items: null, counts: {}, sales: null, mv: null, sample: false };
   }
   if (!store[key]) store[key] = { ok: norm(disp), outlet: aliasTarget(disp) ?? clean(disp), date, items: null, counts: {}, sales: null, mv: null, sample: false };
-  return store[key];
+  const d = store[key];
+  // A short copy of a day (day_slim) has no `counts`. A file read against it must not crash: the upload first reads the files against the
+  // short days only to learn which days they touch, loads those days in full, and then reads the files again for real.
+  if (!d.counts) d.counts = {};
+  return d;
 }
 
 /* Each ingest function mutates the draft store and returns the keys it touched. */

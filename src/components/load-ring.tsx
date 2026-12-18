@@ -8,8 +8,9 @@ export function LoadRing({ value, size = 72, className }: { value: number | null
   const c = 2 * Math.PI * r;
   const known = value !== null;
   const shown = known ? Math.max(0, Math.min(1, value)) : 0.28;
+  // A span, not a div, so the ring can sit inside a <p> or a <span> without breaking the HTML rules (a div there causes a hydration error).
   return (
-    <div
+    <span
       role="progressbar"
       aria-label="Loading your data"
       aria-valuemin={0}
@@ -33,6 +34,6 @@ export function LoadRing({ value, size = 72, className }: { value: number | null
         />
       </svg>
       {known && size >= 40 ? <span className="absolute text-sm font-semibold tabular-nums">{Math.round(shown * 100)}%</span> : null}
-    </div>
+    </span>
   );
 }

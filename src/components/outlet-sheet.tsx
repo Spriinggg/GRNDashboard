@@ -120,7 +120,7 @@ function Card({ row, onClose }: { row: OutletRow; onClose: () => void }) {
     <>
       <SheetHeader className="border-b pr-12">
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <Image src="/logo.svg" alt="US Pizza" width={58} height={38} className="h-9 w-auto rounded-md bg-white p-0.5 ring-1 ring-border" />
+          <Image src="/logo.png" alt="US Pizza" width={58} height={34} className="h-9 w-auto rounded-md bg-white p-0.5 ring-1 ring-border" />
           <OutletState s={row.status} />
         </div>
         <SheetTitle className="font-display text-2xl font-bold">{row.name}</SheetTitle>

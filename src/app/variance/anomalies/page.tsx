@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
 import { Legend, X_H, axis, box, compact, dm, formatRm as rm, qty, signed, xTitle, yTitle } from "@/components/chart-kit";
 import { useData } from "@/components/data-provider";
@@ -28,7 +28,7 @@ import { REASONS, detectAnomalies, reasonLabel, reasonShort } from "@/lib/anomal
 import type { Anomaly, Reason } from "@/lib/anomaly-detect";
 import { byPeriod, chooseUnit, groupTop, periodKey, periodLabel, summarize } from "@/lib/anomaly-stats";
 import { HQ } from "@/lib/hq-outlets";
-import { NO_SPAN, datePresets, dowText, formatDate, fromIso, inFilter, isOpen, spanText, todaySpan } from "@/lib/date-span";
+import { NO_SPAN, datePresets, dowText, formatDate, fromIso, inFilter, isOpen, spanFromQuery, spanText, todaySpan } from "@/lib/date-span";
 import type { DateSpan, Dow } from "@/lib/date-span";
 import { addDaysIso, todayIso } from "@/lib/today";
 import { cn } from "@/lib/utils";
@@ -48,6 +48,12 @@ export default function AnomalyVariance() {
   const { store, ensureRange, load } = useData();
   // `want` is the dates picked; `span` is the dates drawn, which change once the days of those dates have arrived (see hooks/use-applied-span.ts).
   const [want, setSpan] = useState<DateSpan>(todaySpan);
+  // A link from Profit & loss carries the dates ("?from=...&to=..."), so the page opens on those days; otherwise it stays on today. The address is read
+  // after the page has mounted, because when the person arrives by clicking a link the address is not updated yet while the page is first built.
+  useEffect(() => {
+    const linked = spanFromQuery(window.location.search);
+    if (linked) setSpan(linked);
+  }, []);
   // The days of the dates and two weeks either side, so a count that is undone by another just outside the dates (the "reversal" rule looks 14 days) is still found.
   const loadSpan = useCallback(
     (w: DateSpan) => ensureRange({ from: w.from ? addDaysIso(w.from, -14) : "", to: w.to ? addDaysIso(w.to, 14) : "" }),

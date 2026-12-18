@@ -57,3 +57,14 @@ export const datePresets = (): { key: string; label: string; span: DateSpan }[] 
     { key: "mtd", label: "This month", span: { from: firstOfMonthIso(t), to: t } },
   ];
 };
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+/** The dates in a link such as "?from=2026-04-01&to=2026-04-30", or null when the link has no valid pair. Used to open a page on given dates. */
+export const spanFromQuery = (search: string): DateSpan | null => {
+  const q = new URLSearchParams(search);
+  const from = q.get("from") ?? "";
+  const to = q.get("to") ?? "";
+  return ISO_DAY.test(from) && ISO_DAY.test(to) && from <= to ? { from, to } : null;
+};
+/** The same dates as a query string, to put on a link. */
+export const spanQuery = (s: DateSpan) => (isOpen(s) ? "" : `?from=${s.from}&to=${s.to}`);
