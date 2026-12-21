@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
-import { LoadRing } from "@/components/load-ring";
+import { LoadingDates } from "@/components/loading-days";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { useAppliedSpan } from "@/hooks/use-applied-span";
 import { useData } from "@/components/data-provider";
@@ -141,6 +141,7 @@ export default function Outlets() {
   return (
     <>
       <PageHeader title="Outlets" subtitle={`${all.length} HQ outlets ·${withData.length} with data${newest ? ` · latest count ${fmtD(newest.split("-").reverse().join("/"))}` : ""}`} />
+      <LoadingDates busy={busy} />
 
       <section aria-label="Summary" className="flex flex-col gap-2">
         <div className="grid gap-4 md:grid-cols-12">
@@ -190,12 +191,6 @@ export default function Outlets() {
       >
         <FilterSearch value={query} onChange={setQuery} placeholder="Search outlets" />
         <DateRangeFilter label="Days" value={wantSp} onChange={setSpan} min={dates.min} max={dates.max} dow={dow} onDowChange={setDow} presets={presets} />
-        {busy ? (
-          <span role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-muted-foreground">
-            <LoadRing value={null} size={16} />
-            Loading the days for these dates…
-          </span>
-        ) : null}
         <FilterSelect
           boxed
           label="Status"

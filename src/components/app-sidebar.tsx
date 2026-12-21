@@ -85,11 +85,11 @@ export function AppSidebar() {
   ];
 
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar collapsible="offcanvas">
       <SidebarHeader>
-        <div className="flex h-14 items-center gap-3 px-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">
-          <Image src="/logo.png" alt="US Pizza" width={365} height={216} priority unoptimized className="h-11 w-auto shrink-0 group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:w-12" />
-          <div className="leading-tight group-data-[collapsible=icon]:hidden">
+        <div className="flex h-14 items-center gap-3 px-1">
+          <Image src="/logo.png" alt="US Pizza" width={365} height={216} priority unoptimized className="h-11 w-auto shrink-0" />
+          <div className="leading-tight">
             <p className="font-display text-lg font-bold">US Pizza</p>
             <p className="text-xs text-muted-foreground">Operations Hub</p>
           </div>

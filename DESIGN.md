@@ -68,7 +68,7 @@ Plus Jakarta Sans for everything and Bricolage Grotesque (`font-display`) for pa
 
 ## 4. Layout and spacing (Built)
 
-Page container `max-w-[1440px]`, side padding 16 px (24 px from `md`), gap between blocks 20 px, card padding 24 px (table cards have none and give their toolbar 16 px). Sidebar 16 rem open, 3 rem folded. No sideways page scroll at any width: a wide table scrolls inside its own box.
+Page container `max-w-[1440px]`, side padding 16 px (24 px from `md`), gap between blocks 20 px, card padding 24 px (table cards have none and give their toolbar 16 px). Sidebar 16 rem open and gone completely when closed (no icon strip, changed 21 Dec 2026); on a phone it opens as a sheet. No sideways page scroll at any width: a wide table scrolls inside its own box.
 
 ## 5. Shape and depth (Built)
 

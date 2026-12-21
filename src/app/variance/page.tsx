@@ -3,7 +3,7 @@
 import { Legend } from "@/components/chart-kit";
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
-import { LoadRing } from "@/components/load-ring";
+import { LoadingDates } from "@/components/loading-days";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { useAppliedSpan } from "@/hooks/use-applied-span";
 import { useData } from "@/components/data-provider";
@@ -311,6 +311,7 @@ export default function FoodVariance() {
   const header = (
     <>
       <PageHeader title="Food variance" subtitle={<span className="text-base">What the count found against what the system expects, across the outlets. Click an outlet or an item to look at it.</span>} />
+      <LoadingDates busy={busy} />
     </>
   );
 
@@ -330,12 +331,6 @@ export default function FoodVariance() {
     >
       <FilterSearch value={q} onChange={setQ} placeholder="Search outlets or items" />
       <DateRangeFilter label="Days" value={want} onChange={setSpan} min={min} max={max} dow={dow} onDowChange={setDow} presets={presets} />
-      {busy ? (
-        <span role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-muted-foreground">
-          <LoadRing value={null} size={16} />
-          Loading the days for these dates…
-        </span>
-      ) : null}
       <FilterSelect boxed label="Region" value={region} onChange={(v) => setRegion(v as "all" | Region)} options={[{ value: "all", label: "All regions" }, ...(Object.keys(REGION_LABEL) as Region[]).map((r) => ({ value: r, label: REGION_LABEL[r] }))]} />
       <FilterSelect boxed label="Category" value={cat} onChange={setCat} options={catOptions} />
     </FilterBar>
