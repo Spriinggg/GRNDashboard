@@ -142,6 +142,7 @@
 /* Dashboard motion: the slowly drifting colour fields behind the banner, text entrances and the clock tick.
    The reduced-motion rule above shortens all of these to nothing. */
 @keyframes rise { from { opacity: 0; transform: translateY(16px); filter: blur(6px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes seg-chase { 0% { opacity: 1; } 100% { opacity: 0.12; } }
 @keyframes tick { from { opacity: 0; transform: translateY(-40%); } to { opacity: 1; transform: none; } }
 @keyframes wave { 0%, 60%, 100% { transform: rotate(0); } 10%, 30% { transform: rotate(14deg); } 20%, 40% { transform: rotate(-8deg); } 50% { transform: rotate(10deg); } }
 .rise { animation: rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both; }

@@ -10,7 +10,6 @@ import { FilterSelect } from "@/components/filter-select";
 import type { SelectOption } from "@/components/filter-select";
 import { ItemTimeline } from "@/components/item-timeline";
 import { Kpis } from "@/components/kpi-strip";
-import { LoadRing } from "@/components/load-ring";
 import { LoadingDays } from "@/components/loading-days";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { PageHeader } from "@/components/page-header";
@@ -227,7 +226,7 @@ export default function AnomalyVariance() {
   const header = (
     <>
       <PageHeader title="Anomaly variance" subtitle={<span className="text-base">Counts that look like data entry mistakes. They are flagged, never removed: they stay in the data and in the Food variance figures.</span>} />
-      <LoadingDays />
+      <LoadingDays busy={busy} />
     </>
   );
 
@@ -235,12 +234,6 @@ export default function AnomalyVariance() {
     <FilterBar active={chips} onClearAll={reset} summary={`${inScope.length} flagged ${inScope.length === 1 ? "count" : "counts"} · ${periodText} · ${HQ.hqCount} HQ outlets`}>
       <FilterSearch value={q} onChange={setQ} placeholder="Search outlet, item or rule" />
       <DateRangeFilter label="Days" value={want} onChange={setSpan} min={new Date(2026, 0, 1)} max={fromIso(isoMax)} dow={dow} onDowChange={setDow} presets={presets} />
-      {busy ? (
-        <span role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-muted-foreground">
-          <LoadRing value={null} size={16} />
-          Loading the days for these dates…
-        </span>
-      ) : null}
       <FilterSelect boxed label="Outlet" value={selO ?? ANY} onChange={(v) => setSelO(v === ANY ? null : v)} options={outletOptions} />
       <FilterSelect boxed label="Direction" value={dir} onChange={setDir} options={DIR_OPTIONS} />
     </FilterBar>

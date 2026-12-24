@@ -19,7 +19,7 @@ import { dayRows } from "@/lib/checks";
 import { units as itemUnits, useItemSalesSpan } from "@/lib/item-sales";
 import { useLastUpload } from "@/lib/last-upload";
 import { periodOfDay } from "@/lib/shopee-fees";
-import { LoadRing } from "@/components/load-ring";
+import { LoadingDates } from "@/components/loading-days";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { CHANNELS } from "@/lib/channel-mock";
 import { MTD_SPAN, SAMPLE_MAX, SAMPLE_MIN, buildOverview, outletMetrics, previousSpan, spanDays } from "@/lib/dashboard-data";
@@ -197,6 +197,7 @@ function Dashboard() {
   return (
     <>
       <PageHeader title="Dashboard" subtitle="Every page at a glance for the dates you choose. Point at a chart to read it, click it to open the page." />
+      <LoadingDates busy={busy} />
 
       <FilterBar
         active={[
@@ -211,12 +212,6 @@ function Dashboard() {
         extra={
           <>
             <DateRangeFilter label="Dates" value={want} onChange={(v) => setWant(isOpen(v) ? DEFAULT_SPAN : v)} min={SAMPLE_MIN} max={SAMPLE_MAX} dow={dow} onDowChange={setDow} presets={PRESETS} />
-            {busy ? (
-              <span role="status" aria-live="polite" className="flex items-center gap-2 text-xs text-muted-foreground">
-                <LoadRing value={null} size={16} />
-                Loading the days for these dates…
-              </span>
-            ) : null}
           </>
         }
       >

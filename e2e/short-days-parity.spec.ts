@@ -26,7 +26,7 @@ async function settled(page: Page, marker: string) {
   await page.waitForFunction(
     (m) => {
       const t = document.body.innerText;
-      return t.includes(m) && !t.includes("Loading your data") && !t.includes("Loading days…") && !t.includes("Loading the days");
+      return t.includes(m) && !t.includes("Loading your data") && !t.includes("Loading days") && !t.includes("Working out the figures") && !t.includes("Loading the days");
     },
     marker,
     { timeout: 200_000, polling: 100 },
