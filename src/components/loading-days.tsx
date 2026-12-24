@@ -42,7 +42,12 @@ function useAfter(on: boolean, ms = 300) {
   return on && late;
 }
 
-const DatesCard = () => <LoadingCard value={null} title="Loading the days for these dates" line="Reading the days you picked" />;
+// How many is not known for a date change (it depends on the dates), so the ring chases and the line counts the days loaded so far.
+function DatesCard() {
+  const { store } = useData();
+  const loaded = Object.keys(store).length;
+  return <LoadingCard value={null} title="Loading the days for these dates" line={`${loaded.toLocaleString("en")} days loaded so far`} />;
+}
 
 // For the pages that read the days of the dates picked (they do not ask for every day): shown while those days load after the dates change.
 export function LoadingDates({ busy }: { busy: boolean }) {
