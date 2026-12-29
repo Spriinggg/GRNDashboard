@@ -3,25 +3,31 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from "recharts";
 import { Legend, X_H, axis, box, compact, dm, formatRm as rm, qty, signed, xTitle, yTitle } from "@/components/chart-kit";
+import { CaseStatusText, stamp } from "@/components/anomaly-case-parts";
+import { AnomalyCaseSheet } from "@/components/anomaly-case-sheet";
+import { AnomalyCauses } from "@/components/anomaly-causes";
+import { AnomalyLog } from "@/components/anomaly-log";
 import { useData } from "@/components/data-provider";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import type { DatePreset } from "@/components/date-range-filter";
 import { FilterSelect } from "@/components/filter-select";
 import type { SelectOption } from "@/components/filter-select";
-import { ItemTimeline } from "@/components/item-timeline";
 import { Kpis } from "@/components/kpi-strip";
 import { LoadingDays } from "@/components/loading-days";
 import { PageSkeleton } from "@/components/page-skeleton";
 import { PageHeader } from "@/components/page-header";
-import { FilterBar, FilterSearch } from "@/components/sales-ui";
+import { FilterBar, FilterSearch, Seg } from "@/components/sales-ui";
 import { SortHead, TablePagination } from "@/components/table-parts";
 import { Columns, ItemDots } from "@/components/anomaly-charts";
 import type { GroupRow } from "@/components/anomaly-charts";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
+import { useAnomalyCases } from "@/hooks/use-anomaly-cases";
 import { useAppliedSpan } from "@/hooks/use-applied-span";
 import { useTableView } from "@/hooks/use-table-view";
+import { CAUSE_LABEL, SHOWN_LABEL, SHOWN_STATUSES, TRACK_FROM, causeGrid, causeRows, liveCase, logOf, shownStatus } from "@/lib/anomaly-cases";
+import type { CaseCause, ShownStatus } from "@/lib/anomaly-cases";
 import { anomalyKey, countLinesOf } from "@/lib/anomaly-lines";
 import { REASONS, detectAnomalies, reasonLabel, reasonShort } from "@/lib/anomaly-detect";
 import type { Anomaly, Reason } from "@/lib/anomaly-detect";
@@ -67,29 +73,44 @@ export default function AnomalyVariance() {
   const [selI, setSelI] = useState<string | null>(null);
   const [selR, setSelR] = useState<Reason | null>(null);
   const [selP, setSelP] = useState<string | null>(null);
-  const [pick, setPick] = useState<Anomaly | null>(null);
+  const [selC, setSelC] = useState<CaseCause | null>(null);
+  // The panel of one count: the list its arrows walk through and the place in it. Closed when `at` is -1.
+  const [panel, setPanel] = useState<{ queue: Anomaly[]; at: number }>({ queue: [], at: -1 });
+  const pick = panel.queue[panel.at] ?? null;
+  const openCase = (a: Anomaly, list: Anomaly[]) => {
+    const at = list.findIndex((x) => anomalyKey(x) === anomalyKey(a));
+    setPanel(at < 0 ? { queue: [a], at: 0 } : { queue: list, at });
+  };
+  const [view, setView] = useState<"counts" | "log">("counts");
   // The filters of the table itself, on top of everything chosen above it.
   const [tq, setTq] = useState("");
   const [tOutlet, setTOutlet] = useState(ANY);
   const [tUom, setTUom] = useState(ANY);
   const [tRule, setTRule] = useState(ANY);
   const [tDir, setTDir] = useState<Dir>("all");
+  const [tStatus, setTStatus] = useState<ShownStatus | "all">("all");
+  const { cases: saved, state: casesState, reload, save, me } = useAnomalyCases();
+  const log = useMemo(() => logOf(saved), [saved]);
 
   const lines = useMemo(() => countLinesOf(store), [store]);
   const anomalies = useMemo(() => detectAnomalies(lines), [lines]);
   const flaggedKeys = useMemo(() => new Set(anomalies.map(anomalyKey)), [anomalies]);
+  // The follow-ups against the counts as they are now, so one that was uploaded again with other figures opens again.
+  const cases = useMemo(() => {
+    const now = new Map(anomalies.map((a) => [anomalyKey(a), a]));
+    return Object.fromEntries(Object.entries(saved).map(([k, c]) => [k, liveCase(c, now.get(k))]));
+  }, [saved, anomalies]);
+  const countedDays = useMemo(() => new Set(lines.map((l) => `${l.ok}|${l.iso}`)), [lines]);
 
   const needle = q.trim().toLowerCase();
-  const inScope = useMemo(
-    () =>
-      anomalies.filter(
-        (a) =>
-          inFilter(a.iso, span, dow) &&
-          (dir === "all" || (dir === "short" ? a.rm < 0 : a.rm > 0)) &&
-          (!needle || `${a.outlet} ${a.item} ${a.code} ${a.iso} ${formatDate(a.iso)} ${a.reasons.map(reasonLabel).join(" ")}`.toLowerCase().includes(needle)),
-      ),
-    [anomalies, span, dow, dir, needle],
+  const scoped = useCallback(
+    (a: Anomaly) =>
+      inFilter(a.iso, span, dow) &&
+      (dir === "all" || (dir === "short" ? a.rm < 0 : a.rm > 0)) &&
+      (!needle || `${a.outlet} ${a.item} ${a.code} ${a.iso} ${formatDate(a.iso)} ${a.reasons.map(reasonLabel).join(" ")}`.toLowerCase().includes(needle)),
+    [span, dow, dir, needle],
   );
+  const inScope = useMemo(() => anomalies.filter(scoped), [anomalies, scoped]);
 
   // The days the dates cover decide whether the chart is by day, by week or by month.
   const unit = useMemo(() => {
@@ -101,28 +122,29 @@ export default function AnomalyVariance() {
   }, [inScope, span]);
 
   // Every chart is narrowed by what is chosen in the others, but not by its own choice, so the other bars stay in view.
-  const narrow = (skip: "o" | "i" | "r" | "p" | null) =>
-    inScope.filter(
+  const narrow = (skip: "o" | "i" | "r" | "p" | "c" | "oc" | null, from = inScope) =>
+    from.filter(
       (a) =>
-        (skip === "o" || selO === null || a.ok === selO) &&
+        (skip === "c" || skip === "oc" || selC === null || cases[anomalyKey(a)]?.cause === selC) &&
+        (skip === "o" || skip === "oc" || selO === null || a.ok === selO) &&
         (skip === "i" || selI === null || a.code === selI) &&
         (skip === "r" || selR === null || a.reasons.includes(selR)) &&
         (skip === "p" || selP === null || periodKey(a.iso, unit) === selP),
     );
-  const focus = useMemo(() => narrow(null), [inScope, selO, selI, selR, selP, unit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const focus = useMemo(() => narrow(null), [inScope, selO, selI, selR, selP, selC, cases, unit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const sum = useMemo(() => summarize(focus), [focus]);
   const totalShort = useMemo(() => lines.filter((l) => l.rm < 0 && inFilter(l.iso, span, dow)).reduce((s, l) => s - l.rm, 0), [lines, span, dow]);
   const shareOfShort = totalShort > 0 ? sum.short / totalShort : null;
 
-  const trend = useMemo(() => byPeriod(narrow("p"), unit), [inScope, selO, selI, selR, unit]); // eslint-disable-line react-hooks/exhaustive-deps
+  const trend = useMemo(() => byPeriod(narrow("p"), unit), [inScope, selO, selI, selR, selC, cases, unit]); // eslint-disable-line react-hooks/exhaustive-deps
   const outletRows: GroupRow[] = useMemo(
     () => groupTop(narrow("o"), (a) => a.ok, (a) => a.outlet, 10).map((g) => ({ key: g.key, name: g.label, count: g.count, short: g.short, over: g.over, selected: selO === g.key })),
-    [inScope, selI, selR, selP, selO, unit], // eslint-disable-line react-hooks/exhaustive-deps
+    [inScope, selI, selR, selP, selO, selC, cases, unit], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const itemRows = useMemo(
     () => groupTop(narrow("i"), (a) => a.code, (a) => a.item, 24).map((g) => ({ key: g.key, name: g.label, sub: g.key, count: g.count, short: g.short, over: g.over, size: g.size, selected: selI === g.key })),
-    [inScope, selO, selR, selP, selI, unit], // eslint-disable-line react-hooks/exhaustive-deps
+    [inScope, selO, selR, selP, selI, selC, cases, unit], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const reasonRows: GroupRow[] = useMemo(() => {
     const base = narrow("r");
@@ -131,7 +153,18 @@ export default function AnomalyVariance() {
       const sm = summarize(of);
       return { key: r, name: reasonShort(r), sub: reasonLabel(r), count: of.length, short: sm.short, over: sm.over, selected: selR === r };
     }).filter((r) => r.count > 0);
-  }, [inScope, selO, selI, selP, selR, unit]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [inScope, selO, selI, selP, selR, selC, cases, unit]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The causes found. A count that was corrected after its follow-up is no longer flagged, but the mistake did happen, so it still counts here. A day
+  // that was deleted is gone, and its follow-ups with it.
+  const causes = useMemo(() => {
+    const gone = Object.entries(cases).filter(([k, c]) => !flaggedKeys.has(k) && countedDays.has(`${c.about.ok}|${c.about.iso}`) && scoped(c.about)).map(([, c]) => c.about);
+    const find = (skip: "c" | "oc") => [...narrow(skip), ...narrow(skip, gone)].map((about) => ({ about, cause: cases[anomalyKey(about)]?.cause ?? null }));
+    const found = find("c");
+    // Counts from before the follow-up started are left out of the total, unless somebody did follow them up.
+    const tracked = found.filter((f) => shownStatus(cases[anomalyKey(f.about)], f.about.iso) !== "before");
+    return { rows: causeRows(found), flagged: tracked.length, known: found.filter((f) => f.cause).length, grid: causeGrid(find("oc")) };
+  }, [inScope, flaggedKeys, countedDays, scoped, cases, selO, selI, selR, selP, unit]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // System against counted, both on a log scale: a count that is fine sits on the diagonal, a typing mistake sits far from it.
   const scatter = useMemo(() => {
@@ -156,7 +189,7 @@ export default function AnomalyVariance() {
     return { flagged, normal, lo: lo10, hi: hi10, ticks };
   }, [lines, focus, flaggedKeys, span, dow]);
 
-  const tableRows = useMemo(() => {
+  const listRows = useMemo(() => {
     const t = tq.trim().toLowerCase();
     return focus.filter(
       (a) =>
@@ -167,13 +200,23 @@ export default function AnomalyVariance() {
         (!t || `${a.outlet} ${a.item} ${a.code} ${a.uom} ${formatDate(a.iso)} ${a.reasons.map(reasonLabel).join(" ")}`.toLowerCase().includes(t)),
     );
   }, [focus, tq, tOutlet, tUom, tRule, tDir]);
-  const tNarrowed = tq.trim() !== "" || tOutlet !== ANY || tUom !== ANY || tRule !== ANY || tDir !== "all";
+  // The status filter counts what the other table filters leave, so each number is what choosing it shows.
+  const statusOf = (a: Anomaly) => shownStatus(cases[anomalyKey(a)], a.iso);
+  const statusCount = (v: ShownStatus) => listRows.filter((a) => statusOf(a) === v).length;
+  const tStatusOptions: SelectOption<ShownStatus | "all">[] = [
+    { value: "all", label: "All statuses", meta: String(listRows.length) },
+    // "Before tracking" is offered only when the dates reach back that far.
+    ...SHOWN_STATUSES.filter((v) => v !== "before" || tStatus === v || statusCount(v) > 0).map((v) => ({ value: v, label: SHOWN_LABEL[v], meta: String(statusCount(v)) })),
+  ];
+  const tableRows = tStatus === "all" ? listRows : listRows.filter((a) => statusOf(a) === tStatus);
+  const tNarrowed = tStatus !== "all" || tq.trim() !== "" || tOutlet !== ANY || tUom !== ANY || tRule !== ANY || tDir !== "all";
   const clearTable = () => {
     setTq("");
     setTOutlet(ANY);
     setTUom(ANY);
     setTRule(ANY);
     setTDir("all");
+    setTStatus("all");
   };
   const tOutletOptions: SelectOption<string>[] = [{ value: ANY, label: "All outlets", meta: String(focus.length) }, ...groupTop(focus, (a) => a.ok, (a) => a.outlet, 100).sort((a, b) => a.label.localeCompare(b.label)).map((g) => ({ value: g.key, label: g.label, meta: String(g.count) }))];
   const uoms = [...new Set(focus.map((a) => a.uom || "–"))].sort();
@@ -182,8 +225,8 @@ export default function AnomalyVariance() {
 
   const tv = useTableView(tableRows, {
     pageSize: 10,
-    resetKey: `${span.from}|${span.to}|${dow}|${q}|${dir}|${selO}|${selI}|${selR}|${selP}|${tq}|${tOutlet}|${tUom}|${tRule}|${tDir}`,
-    sorts: { uom: (a) => a.uom, day: (a) => a.iso, outlet: (a) => a.outlet, item: (a) => a.item, sys: (a) => a.sys, phys: (a) => a.phys, rm: (a) => a.rm, size: (a) => Math.abs(a.rm) },
+    resetKey: `${span.from}|${span.to}|${dow}|${q}|${dir}|${selO}|${selI}|${selR}|${selP}|${selC}|${tq}|${tOutlet}|${tUom}|${tRule}|${tDir}|${tStatus}`,
+    sorts: { uom: (a) => a.uom, day: (a) => a.iso, outlet: (a) => a.outlet, item: (a) => a.item, sys: (a) => a.sys, phys: (a) => a.phys, rm: (a) => a.rm, size: (a) => Math.abs(a.rm), status: (a) => SHOWN_STATUSES.indexOf(statusOf(a)) },
   });
 
   const clearPicks = () => {
@@ -191,6 +234,7 @@ export default function AnomalyVariance() {
     setSelI(null);
     setSelR(null);
     setSelP(null);
+    setSelC(null);
   };
   const reset = () => {
     clearPicks();
@@ -198,7 +242,6 @@ export default function AnomalyVariance() {
     setDow("all");
     setQ("");
     setDir("all");
-    setPick(null);
   };
   const toggle = <T,>(set: (f: (v: T | null) => T | null) => void) => (k: T) => set((v) => (v === k ? null : k));
   const outletName = outletRows.find((r) => r.key === selO)?.name ?? inScope.find((a) => a.ok === selO)?.outlet ?? selO;
@@ -213,6 +256,7 @@ export default function AnomalyVariance() {
     ...(selO !== null ? [{ key: "o", label: `Outlet: ${outletName}`, onClear: () => setSelO(null) }] : []),
     ...(selI !== null ? [{ key: "i", label: `Item: ${itemName}`, onClear: () => setSelI(null) }] : []),
     ...(selR !== null ? [{ key: "r", label: `Rule: ${reasonLabel(selR)}`, onClear: () => setSelR(null) }] : []),
+    ...(selC !== null ? [{ key: "c", label: `Cause: ${CAUSE_LABEL[selC]}`, onClear: () => setSelC(null) }] : []),
     ...(selP !== null ? [{ key: "p", label: `${unit === "month" ? "Month" : unit === "week" ? "Week" : "Day"}: ${periodLabel(selP, unit)}`, onClear: () => setSelP(null) }] : []),
     ...(!isOpen(want) ? [{ key: "span", label: `Days: ${spanText(want)}`, onClear: () => setSpan(NO_SPAN) }] : []),
     ...(dow !== "all" ? [{ key: "dow", label: dowText(dow), onClear: () => setDow("all") }] : []),
@@ -220,13 +264,21 @@ export default function AnomalyVariance() {
     ...(q ? [{ key: "q", label: `Search: “${q}”`, onClear: () => setQ("") }] : []),
   ];
 
-  // The first time, wait for the days of the dates, so nothing is drawn from half the days.
-  if (!ready) return <PageSkeleton load={load} />;
+  // The first time, wait for the days of the dates and the follow-ups, so nothing is drawn from half the days or with a wrong status.
+  if (!ready || casesState === "loading") return <PageSkeleton load={load} />;
 
   const header = (
     <>
       <PageHeader title="Anomaly variance" subtitle={<span className="text-base">Counts that look like data entry mistakes. They are flagged, never removed: they stay in the data and in the Food variance figures.</span>} />
       <LoadingDays busy={busy} />
+      {casesState === "failed" ? (
+        <section role="alert" aria-label="Follow-ups not loaded" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/60 bg-warning-soft p-4 text-sm">
+          <p>
+            <b className="font-semibold">The follow-ups could not be loaded.</b> The flagged counts are right, but their status, causes and log are missing, and nothing can be saved until they load.
+          </p>
+          <Button variant="outline" onClick={() => void reload()}>Try again</Button>
+        </section>
+      ) : null}
     </>
   );
 
@@ -370,11 +422,11 @@ export default function AnomalyVariance() {
       </Card>
 
       <Card className="gap-0 p-0 shadow-sm">
-        <section aria-label="System against counted and one item over time" className="grid lg:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-3 border-b p-6 lg:border-r lg:border-b-0">
+        <section aria-label="System against counted">
+        <div className="flex min-w-0 flex-col gap-3 p-6">
           <div>
             <h2 className="text-base font-semibold">System against counted</h2>
-            <p className="text-xs text-muted-foreground">Each dot is one item on one day, both axes on a log scale. A normal count sits on the diagonal. A flagged count sits far from it. Click a red dot to see its item.</p>
+            <p className="text-xs text-muted-foreground">Each dot is one item on one day, both axes on a log scale. A normal count sits on the diagonal. A flagged count sits far from it. Click a red dot to open it.</p>
           </div>
           <div role="img" aria-label={`${scatter.flagged.length} flagged counts and ${scatter.normal.length} other counts, system quantity against counted quantity.`} className="h-[320px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -402,64 +454,49 @@ export default function AnomalyVariance() {
                         )}
                         <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">System</span><b className="font-semibold">{qty(d.x)}</b></p>
                         <p className="flex justify-between gap-6 tabular-nums"><span className="text-muted-foreground">Counted</span><b className="font-semibold">{qty(d.y)}</b></p>
-                        {d.a ? <p className="mt-1.5 text-primary">Click to see this item over time</p> : null}
+                        {d.a ? <p className="mt-1.5 text-primary">Click to open this count</p> : null}
                       </div>
                     );
                   }}
                 />
                 <Scatter data={scatter.normal} fill="var(--muted-foreground)" fillOpacity={0.35} isAnimationActive={false} />
-                <Scatter data={scatter.flagged} fill="var(--primary)" fillOpacity={0.9} cursor="pointer" isAnimationActive={false} onClick={(d: unknown) => setPick((((d as { payload?: { a: Anomaly } }).payload ?? d) as { a: Anomaly }).a)} />
+                <Scatter data={scatter.flagged} fill="var(--primary)" fillOpacity={0.9} cursor="pointer" isAnimationActive={false} onClick={(d: unknown) => openCase((((d as { payload?: { a: Anomaly } }).payload ?? d) as { a: Anomaly }).a, tv.ordered)} />
               </ScatterChart>
             </ResponsiveContainer>
           </div>
           <p className="text-xs text-muted-foreground">Counts of zero cannot be drawn on a log scale, so they are not in this chart. They are in the table below.</p>
           <Legend items={[{ kind: "dot", label: "Flagged count" }, { kind: "short", label: "Other counts" }, { kind: "typical", label: "Counted equals system" }]} />
         </div>
-
-        <div className="flex min-w-0 flex-col gap-3 p-6">
-          {pick ? (
-            <>
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold">
-                    {pick.item}, {pick.outlet}
-                  </h2>
-                  <p className="text-sm text-muted-foreground">
-                    Flagged on {formatDate(pick.iso)}: {pick.reasons.map(reasonLabel).join("; ")}.
-                  </p>
-                </div>
-                <Button variant="ghost" size="sm" className="shrink-0 text-muted-foreground" onClick={() => setPick(null)}>
-                  Close
-                </Button>
-              </div>
-              <ItemTimeline pick={pick} />
-            </>
-          ) : (
-            <div className="px-2 py-14 text-center">
-              <h2 className="text-base font-semibold">One item over time</h2>
-              <p className="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">Click a red dot or a row of the table to see what the system held and what was counted for that item around the day it was flagged.</p>
-            </div>
-          )}
-        </div>
         </section>
+      </Card>
+
+      <Card className="gap-0 p-0 shadow-sm">
+        <AnomalyCauses rows={causes.rows} flagged={causes.flagged} known={causes.known} selected={selC} onPick={toggle<CaseCause>(setSelC)}
+          grid={causes.grid}
+          selectedOutlet={selO}
+          onPickCell={(ok, cause) => {
+            const same = selO === ok && selC === cause;
+            setSelO(same ? null : ok);
+            setSelC(same ? null : cause);
+          }}
+        />
       </Card>
 
       <Card className="gap-0 p-0 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div>
-            <h2 className="text-base font-semibold">All flagged counts</h2>
+            <h2 className="text-base font-semibold">{view === "log" ? "Activity log" : "All flagged counts"}</h2>
             <p className="text-xs text-muted-foreground tabular-nums">
-              Click an item to see it over time.
+              {view === "log" ? "Who followed up which count, and what they found." : `Click a row to see what happened and follow it up.${focus.some((a) => statusOf(a) === "before") ? ` Counts before ${formatDate(TRACK_FROM)} do not need a follow-up.` : ""}`}
             </p>
           </div>
-          {chips.length || tNarrowed ? (
-            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => { reset(); clearTable(); }}>
-              Clear filters
-            </Button>
-          ) : null}
+          <Seg label="Show" value={view} onChange={setView} options={[{ value: "counts", label: "Flagged counts" }, { value: "log", label: "Activity log" }]} />
         </div>
+        {view === "log" ? <AnomalyLog log={log} onOpen={(e) => openCase(anomalies.find((a) => anomalyKey(a) === e.key) ?? e.about, [])} /> : (
+        <>
         <div role="search" aria-label="Filter the flagged counts" className="flex flex-wrap items-center gap-2 border-y px-4 py-3">
           <FilterSearch value={tq} onChange={setTq} placeholder="Search this table" />
+          <FilterSelect boxed label="Status" value={tStatus} onChange={setTStatus} options={tStatusOptions} />
           <FilterSelect boxed label="Outlet" value={tOutlet} onChange={setTOutlet} options={tOutletOptions} />
           <FilterSelect boxed label="Unit" value={tUom} onChange={setTUom} options={tUomOptions} />
           <FilterSelect boxed label="Rule" value={tRule} onChange={setTRule} options={tRuleOptions} />
@@ -467,14 +504,20 @@ export default function AnomalyVariance() {
           <p role="status" aria-live="polite" className="ml-auto text-xs text-muted-foreground tabular-nums">
             {tNarrowed ? `${tableRows.length} of ${focus.length} counts` : `${focus.length} counts`}
           </p>
+          {chips.length || tNarrowed ? (
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => { reset(); clearTable(); }}>
+              Clear filters
+            </Button>
+          ) : null}
         </div>
         <div className="overflow-x-auto px-2 pb-2">
-          <Table className="min-w-[980px]">
+          <Table className="min-w-[1080px]">
             <TableHeader>
               <TableRow>
                 <SortHead label="Day" sortKey="day" sort={tv.sort} onSort={tv.toggleSort} className="text-left" />
                 <SortHead label="Outlet" sortKey="outlet" sort={tv.sort} onSort={tv.toggleSort} className="text-left" />
                 <SortHead label="Item" sortKey="item" sort={tv.sort} onSort={tv.toggleSort} className="text-left" />
+                <SortHead label="Status" sortKey="status" sort={tv.sort} onSort={tv.toggleSort} className="text-left" />
                 <SortHead label="Unit" sortKey="uom" sort={tv.sort} onSort={tv.toggleSort} className="text-left" />
                 <SortHead label="System" sortKey="sys" sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
                 <SortHead label="Counted" sortKey="phys" sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
@@ -484,13 +527,21 @@ export default function AnomalyVariance() {
             </TableHeader>
             <TableBody>
               {tv.rows.map((a) => (
-                <TableRow key={anomalyKey(a)} className={cn(pick && anomalyKey(pick) === anomalyKey(a) && "bg-muted")}>
+                <TableRow key={anomalyKey(a)} onClick={() => openCase(a, tv.ordered)} className={cn("cursor-pointer", pick && anomalyKey(pick) === anomalyKey(a) && "bg-muted")}>
                   <TableCell className="pl-3 tabular-nums">{formatDate(a.iso)}</TableCell>
                   <TableCell className="font-medium">{a.outlet}</TableCell>
                   <TableCell>
-                    <button type="button" onClick={() => setPick(a)} className="rounded text-left font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+                    <button type="button" className="rounded text-left font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
                       {a.item}
                     </button>
+                  </TableCell>
+                  <TableCell>
+                    {casesState === "failed" ? <span className="text-muted-foreground">Not loaded</span> : <CaseStatusText status={statusOf(a)} />}
+                    {cases[anomalyKey(a)] ? (
+                      <span className="block max-w-44 truncate text-xs text-muted-foreground tabular-nums" title={`Updated by ${cases[anomalyKey(a)].by}, ${stamp(cases[anomalyKey(a)].at)}`}>
+                        {cases[anomalyKey(a)].by}, {stamp(cases[anomalyKey(a)].at)}
+                      </span>
+                    ) : null}
                   </TableCell>
                   <TableCell className="text-muted-foreground">{a.uom || "–"}</TableCell>
                   <TableCell className="text-right tabular-nums">{qty(a.sys)}</TableCell>
@@ -517,7 +568,11 @@ export default function AnomalyVariance() {
           ) : null}
         </div>
         <TablePagination view={tv} noun="counts" note="Difference is what the count found against what the system expects, valued at cost. Short is red and over is green." />
+        </>
+        )}
       </Card>
+
+      <AnomalyCaseSheet queue={panel.queue} at={panel.at} onMove={(at) => setPanel((p) => ({ ...p, at }))} onClose={() => setPanel((p) => ({ ...p, at: -1 }))} cases={cases} onSave={save} me={me} />
     </>
   );
 }

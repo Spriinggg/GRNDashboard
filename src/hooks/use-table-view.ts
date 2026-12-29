@@ -18,6 +18,7 @@ export type SortValue = string | number;
 
 export type TableView<T> = {
   rows: T[]; // the rows on the current page
+  ordered: T[]; // every row, sorted, over all pages
   total: number; // rows after search and filters, over all pages
   sort: SortState;
   toggleSort: (key: string) => void; // none, then ascending, then descending, then none again
@@ -65,6 +66,7 @@ export function useTableView<T>(
 
   return {
     rows: ordered.slice(start, start + size),
+    ordered,
     total,
     sort,
     toggleSort: (k) => setSort((s) => (!s || s.key !== k ? { key: k, dir: "asc" } : s.dir === "asc" ? { key: k, dir: "desc" } : null)),
