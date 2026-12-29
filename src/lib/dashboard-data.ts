@@ -13,21 +13,21 @@ import type { Store, Checklist } from "@/lib/types";
 import { fromIso, toIso } from "@/lib/date-span";
 import type { DateSpan, Dow } from "@/lib/date-span";
 import { TARGET as LABOUR_TARGET, byDay as labourByDay, labourGrid, aggregate as labourAgg, otPct, pctOf as labourPct, perHour } from "@/lib/labour-mock";
-import { LAST_D, LAST_M, MONTHS, OUTLETS, dim, sumDays } from "@/lib/overview-mock";
+import { LATEST_ISO, OUTLETS, PERIOD_MAX, PERIOD_MIN, rangesOfSpan, sumDays } from "@/lib/overview-mock";
 import type { Range } from "@/lib/overview-mock";
 import { addPnl, grossOf, marginOf, pnlOf } from "@/lib/pnl-mock";
 import type { Pnl } from "@/lib/pnl-mock";
 import { CTYPES, CTYPE_LABEL, TARGET as TREAMS_TARGET, aggregate as treamsAgg, pctOf as treamsPct, treamsGrid } from "@/lib/treeams-mock";
 import type { CType } from "@/lib/treeams-mock";
 import { aggregate as treamsRealAgg, gridOf as treamsGridOf, pctOf as treamsRealPct } from "@/lib/treeams-real";
+import { FIRST_YEAR, firstOfMonthIso, monthName } from "@/lib/today";
 import { ITEMS, buildGrid } from "@/lib/variance-mock";
 
 // Sample data covers 1 Sep to the latest day. A longer range would make the sample builders slow for no gain.
 export const SAMPLE_MIN = new Date(2026, 8, 1);
-export const SAMPLE_MAX = new Date(2026, LAST_M, LAST_D);
-const YEAR_START = new Date(2026, 0, 1);
+export const SAMPLE_MAX = PERIOD_MAX;
 // Month to date, the dates the Dashboard opens with and the alerts in the top bar use.
-export const MTD_SPAN: DateSpan = { from: toIso(new Date(2026, LAST_M, 1)), to: toIso(SAMPLE_MAX) };
+export const MTD_SPAN: DateSpan = { from: firstOfMonthIso(LATEST_ISO), to: LATEST_ISO };
 
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
@@ -35,15 +35,7 @@ const daysBetween = (a: Date, b: Date) => Math.round((dayStart(b).getTime() - da
 
 // The ranges the sample builders take. A span is cut to the days that have data and split by month.
 export function spanToRanges(s: DateSpan): Range[] {
-  if (!s.from || !s.to) return [];
-  const a = fromIso(s.from);
-  const b = fromIso(s.to);
-  const start = a < YEAR_START ? YEAR_START : a;
-  const end = b > SAMPLE_MAX ? SAMPLE_MAX : b;
-  if (start > end || start.getFullYear() !== 2026 || end.getFullYear() !== 2026) return [];
-  const out: Range[] = [];
-  for (let m = start.getMonth(); m <= end.getMonth(); m++) out.push([m, m === start.getMonth() ? start.getDate() : 1, m === end.getMonth() ? end.getDate() : dim(m)]);
-  return out;
+  return s.from && s.to ? rangesOfSpan(s) : [];
 }
 
 // The same, but keeping only weekdays or only weekends. Non-matching days are dropped, so a weekend-only filter
@@ -54,7 +46,7 @@ export function spanToRangesDow(s: DateSpan, dow: Dow = "all"): Range[] {
   const out: Range[] = [];
   for (const [m, a, b] of base)
     for (let d = a; d <= b; d++) {
-      const wd = new Date(2026, m, d).getDay(); // 0 Sun … 6 Sat
+      const wd = new Date(FIRST_YEAR, m, d).getDay(); // 0 Sun … 6 Sat
       const weekend = wd === 0 || wd === 6;
       if (dow === "weekend" ? weekend : !weekend) out.push([m, d, d]);
     }
@@ -68,7 +60,7 @@ export function previousSpan(s: DateSpan): DateSpan | null {
   const n = daysBetween(a, fromIso(s.to));
   const to = addDays(a, -1);
   const from = addDays(to, -(n - 1));
-  return from < YEAR_START ? null : { from: toIso(from), to: toIso(to) };
+  return from < PERIOD_MIN ? null : { from: toIso(from), to: toIso(to) };
 }
 
 export const spanDays = (s: DateSpan) => (s.from && s.to ? daysBetween(fromIso(s.from), fromIso(s.to)) : 0);
@@ -122,7 +114,7 @@ export function buildOverview(span: DateSpan, pool: number[], dow: Dow = "all", 
 
   // Net sales a day, for the line.
   const daily: { label: string; value: number }[] = [];
-  for (const [m, a, b] of ranges) for (let d = a; d <= b; d++) daily.push({ label: `${d} ${MONTHS[m]}`, value: pool.reduce((s, o) => s + sumDays(OUTLETS[o], m, d, d), 0) });
+  for (const [m, a, b] of ranges) for (let d = a; d <= b; d++) daily.push({ label: `${d} ${monthName(m)}`, value: pool.reduce((s, o) => s + sumDays(OUTLETS[o], m, d, d), 0) });
 
   const top = [...per].sort((x, y) => y.p.sales - x.p.sales).slice(0, 3).map((x) => ({ name: x.name, area: OUTLETS.find((o) => o.name === x.name)!.area, net: x.p.sales }));
   const channels = CHANNEL_KEYS.map((key) => ({ key, net: total?.byChannel[key] ?? 0, share: net ? ((total?.byChannel[key] ?? 0) / net) * 100 : 0 })).sort((a, b) => b.net - a.net);

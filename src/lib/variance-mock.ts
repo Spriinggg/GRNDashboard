@@ -4,7 +4,8 @@
 // later and keep the shapes.
 import { SHOW_SAMPLE } from "@/lib/flags";
 import { salesVersion } from "@/lib/real-sales";
-import { DOW, LAST_D, LAST_M, MONTHS, MTD_PREV, MTD_PREV_LABEL, OUTLETS, PM_LABEL, YESTERDAY, PM_RANGES, PPM_LABEL, PPM_RANGES, daysBackRanges, fcPct, lastDaysRanges, rnd, sumDays } from "@/lib/overview-mock";
+import { DOW, LAST_D, LAST_M, MTD_PREV, MTD_PREV_LABEL, OUTLETS, PM_LABEL, YESTERDAY, PM_RANGES, PPM_LABEL, PPM_RANGES, daysBackRanges, fcPct, lastDaysRanges, rnd, sumDays } from "@/lib/overview-mock";
+import { FIRST_YEAR, monthName } from "@/lib/today";
 import type { Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 
@@ -41,9 +42,9 @@ export const ITEMS: VItem[] = [
 
 export type VPeriod = { key: string; label: string; prevLabel: string; ranges: Range[]; prev: Range[] };
 export const VPERIODS: VPeriod[] = [
-  { key: "today", label: `Today (${LAST_D} ${MONTHS[LAST_M]})`, prevLabel: "yesterday", ranges: [[LAST_M, LAST_D, LAST_D]], prev: YESTERDAY },
+  { key: "today", label: `Today (${LAST_D} ${monthName(LAST_M)})`, prevLabel: "yesterday", ranges: [[LAST_M, LAST_D, LAST_D]], prev: YESTERDAY },
   { key: "d7", label: "Last 7 days", prevLabel: "the 7 days before", ranges: lastDaysRanges(7), prev: daysBackRanges(13, 7) },
-  { key: "mtd", label: `Month to date (${MONTHS[LAST_M]})`, prevLabel: MTD_PREV_LABEL, ranges: [[LAST_M, 1, LAST_D]], prev: MTD_PREV },
+  { key: "mtd", label: `Month to date (${monthName(LAST_M)})`, prevLabel: MTD_PREV_LABEL, ranges: [[LAST_M, 1, LAST_D]], prev: MTD_PREV },
   { key: "pm", label: PM_LABEL, prevLabel: PPM_LABEL, ranges: PM_RANGES, prev: PPM_RANGES },
 ];
 export const vPeriodOf = (key: string) => VPERIODS.find((p) => p.key === key) ?? VPERIODS[0];
@@ -58,7 +59,7 @@ export const PATTERN_LABEL: Record<Pattern, string> = { repeat: "Repeated", some
 export type Day = { m: number; d: number; label: string; sub: string };
 const daysOf = (ranges: Range[]): Day[] => {
   const out: Day[] = [];
-  for (const [m, a, b] of ranges) for (let d = a; d <= b; d++) out.push({ m, d, label: `${d} ${MONTHS[m]}`, sub: DOW[new Date(Date.UTC(2026, m, d)).getUTCDay()] });
+  for (const [m, a, b] of ranges) for (let d = a; d <= b; d++) out.push({ m, d, label: `${d} ${monthName(m)}`, sub: DOW[new Date(Date.UTC(FIRST_YEAR, m, d)).getUTCDay()] });
   return out;
 };
 

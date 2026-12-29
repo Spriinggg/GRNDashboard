@@ -20,10 +20,11 @@ import { Card } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHeader, TableRow } from "@/components/ui/table";
 import { DERIVED_LABEL, derivedRatio, deriveRowsFor } from "@/lib/channel-mock";
 import type { Derived } from "@/lib/channel-mock";
-import { DEFAULT_PERIOD, IDEAL_FC, LAST_M, MONTHS, OUTLETS, PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, YEAR, dayLong, lastDay, monthRows, networkRows, outletRows, periodKeyOfSpan, periodOf, realHourRows, spanOfRanges, trendRows } from "@/lib/overview-mock";
+import { DEFAULT_PERIOD, IDEAL_FC, LAST_M, OUTLETS, PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, TREND_FROM, dayLong, lastDay, monthRows, networkRows, outletRows, periodKeyOfSpan, periodOf, realHourRows, spanOfRanges, trendRows } from "@/lib/overview-mock";
 import type { Level, Metric, PeriodKey, Range, Row, TrendPoint } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 import { isOpen } from "@/lib/date-span";
+import { monthLabel, monthName } from "@/lib/today";
 import { useTimeRange } from "@/components/time-range-provider";
 import { hourIn, isFullDay, timeText } from "@/lib/time-range";
 import { cn } from "@/lib/utils";
@@ -193,7 +194,7 @@ function SalesByOutlet() {
     if (!kind) return t;
     // The same scaling as the rows: each outlet's value for a month times its ratio for that month.
     return t.map((pt): TrendPoint => {
-      const m = MONTHS.indexOf(pt.label);
+      const m = pt.month;
       const next: TrendPoint = { ...pt };
       let total = 0;
       for (const nm of names) {
@@ -214,7 +215,7 @@ function SalesByOutlet() {
   const dRanges = useMemo<Range[]>(() => (level === "day" ? [[path.month!, path.day!, path.day!]] : level === "month" ? [[path.month!, 1, lastDay(path.month!)]] : pd.ranges), [level, path.month, path.day, pd]);
   const dNames = useMemo(() => (level === "network" ? network.map((r) => r.label) : [path.outlet!]), [level, network, path.outlet]);
   const derive = useMemo(() => deriveRowsFor(dNames, dRanges), [dNames, dRanges]);
-  const dScope = level === "network" ? `${region === "all" ? "All outlets" : REGION_LABEL[region]}, ${pd.label}${network.length < base.length ? `, ${network.length} outlets` : ""}` : level === "outlet" ? `${path.outlet}, ${pd.label}` : level === "month" ? `${path.outlet}, ${MONTHS[path.month!]} ${YEAR}` : `${path.outlet}, ${dayLong(path.month!, path.day!)}`;
+  const dScope = level === "network" ? `${region === "all" ? "All outlets" : REGION_LABEL[region]}, ${pd.label}${network.length < base.length ? `, ${network.length} outlets` : ""}` : level === "outlet" ? `${path.outlet}, ${pd.label}` : level === "month" ? `${path.outlet}, ${monthLabel(path.month!)}` : `${path.outlet}, ${dayLong(path.month!, path.day!)}`;
 
   const reset = () => {
     setPeriod(DEFAULT_PERIOD);
@@ -260,7 +261,7 @@ function SalesByOutlet() {
         : `${rows.length} outlets`
       : level === "outlet"
         ? lastRow?.delta != null
-          ? `${lastRow.label} ${fmtDelta(lastRow.delta)} vs ${MONTHS[LAST_M - 1]} (daily average)`
+          ? `${lastRow.label} ${fmtDelta(lastRow.delta)} vs ${monthName(LAST_M - 1)} (daily average)`
           : `${rows.length} months`
         : level === "month"
           ? `${rows.length} days`
@@ -269,12 +270,12 @@ function SalesByOutlet() {
   const crumbs = [
     { label: "All outlets", d: 0 },
     ...(path.outlet ? [{ label: path.outlet, d: 1 }] : []),
-    ...(path.month !== undefined ? [{ label: `${MONTHS[path.month]} ${YEAR}`, d: 2 }] : []),
+    ...(path.month !== undefined ? [{ label: monthLabel(path.month), d: 2 }] : []),
     ...(path.day !== undefined ? [{ label: dayLong(path.month!, path.day), d: 3 }] : []),
   ];
 
   const title =
-    level === "network" ? `${what} by outlet` : level === "outlet" ? `${path.outlet}: ${what.toLowerCase()} by month` : level === "month" ? `${path.outlet}, ${MONTHS[path.month!]} ${YEAR}: by day` : `${path.outlet}, ${dayLong(path.month!, path.day!)}: Grab, Shopee and FoodPanda net sales by hour`;
+    level === "network" ? `${what} by outlet` : level === "outlet" ? `${path.outlet}: ${what.toLowerCase()} by month` : level === "month" ? `${path.outlet}, ${monthLabel(path.month!)}: by day` : `${path.outlet}, ${dayLong(path.month!, path.day!)}: Grab, Shopee and FoodPanda net sales by hour`;
   const hint =
     level === "network"
       ? `${region === "all" ? `${rows.length} outlets` : `${rows.length} ${REGION_LABEL[region]} outlets`} · ${pd.label}. Click a bar to open that outlet.`
@@ -415,13 +416,13 @@ function SalesByOutlet() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold">{trendMode === "top" ? "Top 10 outlets through the year" : "All selected outlets through the year"}</h2>
-                <p className="text-xs text-muted-foreground">Average {what.toLowerCase()} per day in each month, January to {MONTHS[LAST_M]}. A part month is not drawn as a drop.</p>
+                <p className="text-xs text-muted-foreground">Average {what.toLowerCase()} per day in each month, {monthLabel(TREND_FROM)} to {monthLabel(LAST_M)}. A part month is not drawn as a drop.</p>
               </div>
               <Seg<"top" | "total"> label="Lines" value={trendMode} onChange={setTrendMode} options={[{ value: "top", label: "Top 10" }, { value: "total", label: "Total" }]} />
             </div>
             {network.length ? (
               <>
-                <TrendLines data={trend} keys={top10.map((r, i) => ({ key: r.label, color: i === 0 ? LINE_LEAD : LINE_REST }))} mode={trendMode} hot={hot} metric={metric} label={`Average daily ${what.toLowerCase()} by month, January to ${MONTHS[LAST_M]}.`} />
+                <TrendLines data={trend} keys={top10.map((r, i) => ({ key: r.label, color: i === 0 ? LINE_LEAD : LINE_REST }))} mode={trendMode} hot={hot} metric={metric} label={`Average daily ${what.toLowerCase()} by month, ${monthLabel(TREND_FROM)} to ${monthLabel(LAST_M)}.`} />
                 <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                   {trendMode === "top" ? (
                     <>

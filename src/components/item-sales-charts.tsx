@@ -3,13 +3,13 @@
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, LineChart, ReferenceArea, ReferenceLine, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis, usePlotArea, useXAxisScale, useYAxisScale } from "recharts";
 import { axis, box, X_H, xTitle, yTitle } from "@/components/chart-kit";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
-import { monthShort, rm, short, units } from "@/lib/item-sales";
+import { monthAxisTitleOf, monthShort, monthTicksOf, rm, short, units } from "@/lib/item-sales";
 import { cn } from "@/lib/utils";
 
 export type Measure = "net" | "units";
 
 // Every axis of every chart here has a title: the month on the bottom, and what the figures are on the sides (DESIGN.md 6.7).
-const monthTitle = (months: string[]) => xTitle(`Month, ${months[0]?.slice(0, 4) ?? ""}`);
+const monthTitle = (months: string[]) => xTitle(monthAxisTitleOf(months));
 
 // A ranked list of the items of one category. The bar is drawn against the category leader, so the list is also the chart. The leader is brand red and the
 // rest are grey (DESIGN.md 6.7). Every row has the same three columns (rank, name and bar, figure), so the figures line up down the page. A row is a button.
@@ -104,7 +104,8 @@ export function CategoryLegend({ categories, focus, onPick, colors }: { categori
 // The same figures as stacked columns: the whole of each month, split by category. For Net sales, Units and Share only. The category in view is the red base.
 export function CategoryStack({ months, categories, focus, values, metric, onPick, noun = "category", colors }: { months: string[]; categories: string[]; focus: string; values: Record<string, (number | null)[]>; metric: CatMetric; onPick: (c: string) => void; noun?: string; colors?: Record<string, string> }) {
   const reduce = useReducedMotion();
-  const data = months.map((m, i) => ({ label: monthShort(m), ...Object.fromEntries(categories.map((c) => [c, values[c]?.[i] ?? 0])) }));
+  const ticks = monthTicksOf(months);
+  const data = months.map((m, i) => ({ label: ticks[i], ...Object.fromEntries(categories.map((c) => [c, values[c]?.[i] ?? 0])) }));
   const order = [focus, ...categories.filter((c) => c !== focus)]; // the first is drawn at the bottom
   const title = CAT_METRICS.find((x) => x.value === metric)!.title;
   return (
@@ -199,7 +200,8 @@ export function CategoryBars({ month, categories, focus, values, metric, onPick,
 // One item through the months (the last level of the drill-down): columns for net sales or units, and a line for RM per unit on its own axis.
 export function ItemMonths({ months, net, units: u, outlets, metric }: { months: string[]; net: number[]; units: number[]; outlets: number[]; metric: "net" | "units" }) {
   const reduce = useReducedMotion();
-  const data = months.map((m, i) => ({ label: monthShort(m), v: metric === "net" ? net[i] : u[i], net: net[i], u: u[i], o: outlets[i], rpu: u[i] && net[i] ? net[i] / u[i] : null }));
+  const ticks = monthTicksOf(months);
+  const data = months.map((m, i) => ({ label: ticks[i], v: metric === "net" ? net[i] : u[i], net: net[i], u: u[i], o: outlets[i], rpu: u[i] && net[i] ? net[i] / u[i] : null }));
   const title = metric === "net" ? "Net sales" : "Units";
   return (
     <>
@@ -285,7 +287,8 @@ export function PartnerList({ rows, selected, onPick }: { rows: PartnerRow[]; se
 // Basket size through the year, for the whole chain: items on a bill (left) and net sales a bill (right).
 export function BasketTrend({ months, itemsPerBill, valuePerBill }: { months: string[]; itemsPerBill: number[]; valuePerBill: number[] }) {
   const reduce = useReducedMotion();
-  const data = months.map((m, i) => ({ label: monthShort(m), items: itemsPerBill[i], value: valuePerBill[i] }));
+  const ticks = monthTicksOf(months);
+  const data = months.map((m, i) => ({ label: ticks[i], items: itemsPerBill[i], value: valuePerBill[i] }));
   return (
     <>
       <div role="img" aria-label="Items per bill and net sales per bill, by month, for the whole chain." className="h-[300px]">

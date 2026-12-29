@@ -4,9 +4,10 @@
 // of each outlet. Replace the builders with queries later and keep the shapes.
 import { CHANNEL_KEYS, channelFeesFor } from "@/lib/channel-mock";
 import type { ChannelKey } from "@/lib/channel-mock";
-import { LAST_M, MONTHS, OUTLETS, fcPct, lastDay, periodOf, rnd, sumDays } from "@/lib/overview-mock";
+import { OUTLETS, TREND_MONTHS, fcPct, lastDay, periodOf, rnd, sumDays } from "@/lib/overview-mock";
 import type { PeriodKey, Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
+import { monthTicks } from "@/lib/today";
 import { SHOW_SAMPLE } from "@/lib/flags";
 
 // Which figure is the cost of food. Purchases is what was received on the GRN (goods received, not goods used).
@@ -90,16 +91,17 @@ export function pnlOne(name: string, period: PeriodKey): { p: Pnl; prev: Pnl | n
 }
 
 export type PnlTrendPoint = { id: string; label: string; sales: number; gp: number; margin: number; grn: number; used: number };
-// Each month of the year for the outlets given. Money is the average per day, so a part month (November) is not
+// Each of the last 12 months for the outlets given. Money is the average per day, so a part month is not
 // drawn as a drop. Margin is a share of sales, so it needs no such care.
 export function pnlTrend(names: string[], basis: Basis): PnlTrendPoint[] {
   const out: PnlTrendPoint[] = [];
-  for (let m = 0; m <= LAST_M; m++) {
+  const ticks = monthTicks(TREND_MONTHS);
+  for (const [i, m] of TREND_MONTHS.entries()) {
     const days = lastDay(m);
     let t = zeroPnl();
     for (const n of names) t = addPnl(t, pnlOf(n, [[m, 1, days]]));
     if (!t.sales) continue;
-    out.push({ id: String(m), label: MONTHS[m], sales: t.sales / days, gp: grossOf(t, basis) / days, margin: marginOf(t, basis) * 100, grn: t.grn / days, used: t.used / days });
+    out.push({ id: String(m), label: ticks[i], sales: t.sales / days, gp: grossOf(t, basis) / days, margin: marginOf(t, basis) * 100, grn: t.grn / days, used: t.used / days });
   }
   return out;
 }

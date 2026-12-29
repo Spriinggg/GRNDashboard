@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { DateSpan } from "@/lib/date-span";
 import { supabase } from "@/lib/supabase";
+import { monthAxisTitle, monthIndex, monthTicks } from "@/lib/today";
 import { DUMMY_ITEM_SALES } from "@/lib/item-sales-dummy";
 
 // Item sales from the Zeoniq receipt reports, added up for the whole chain: one row for each item, with a figure for each month.
@@ -31,6 +32,11 @@ export type ItemSalesData = {
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const monthShort = (ym: string) => MON[+ym.slice(5, 7) - 1];
+const monthNumber = (ym: string) => monthIndex(+ym.slice(0, 4), +ym.slice(5, 7) - 1);
+/** The names under the bars of a month chart: "Jan" while the months are in one year, "Jan 27" when they cross into another. */
+export const monthTicksOf = (yms: string[]) => monthTicks(yms.map(monthNumber));
+/** The title of a month axis: "Month, 2026", or both ends when the months cross into another year. */
+export const monthAxisTitleOf = (yms: string[]) => (yms.length ? monthAxisTitle(monthNumber(yms[0]), monthNumber(yms[yms.length - 1])) : "Month");
 export const monthLong = (ym: string) => `${MON[+ym.slice(5, 7) - 1]} ${ym.slice(0, 4)}`;
 
 export const rm = (n: number) => `RM ${Math.round(n).toLocaleString("en")}`;
