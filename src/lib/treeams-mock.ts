@@ -4,7 +4,8 @@
 // It sits on the same outlets and dates as the other pages (overview-mock.ts). Replace the builders with queries later and
 // keep the shapes.
 import { SHOW_SAMPLE } from "@/lib/flags";
-import { DOW, LAST_D, LAST_M, MONTHS, OUTLETS, PM_LABEL, PM_RANGES, PPM_LABEL, lastDaysRanges, rnd } from "@/lib/overview-mock";
+import { DOW, LAST_D, LAST_M, OUTLETS, PM_LABEL, PM_RANGES, PPM_LABEL, lastDaysRanges, rnd } from "@/lib/overview-mock";
+import { FIRST_YEAR, monthName } from "@/lib/today";
 import type { Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 
@@ -72,9 +73,9 @@ const TYPE_MISS: Record<CType, number> = { opening: 0.8, closing: 1.3, manager: 
 
 export type TPeriod = { key: string; label: string; prevLabel: string; ranges: Range[] };
 export const TPERIODS: TPeriod[] = [
-  { key: "today", label: `Today (${LAST_D} ${MONTHS[LAST_M]})`, prevLabel: "yesterday", ranges: [[LAST_M, LAST_D, LAST_D]] },
+  { key: "today", label: `Today (${LAST_D} ${monthName(LAST_M)})`, prevLabel: "yesterday", ranges: [[LAST_M, LAST_D, LAST_D]] },
   { key: "d7", label: "Last 7 days", prevLabel: "the 7 days before", ranges: lastDaysRanges(7) },
-  { key: "mtd", label: `Month to date (${MONTHS[LAST_M]})`, prevLabel: "the month before", ranges: [[LAST_M, 1, LAST_D]] },
+  { key: "mtd", label: `Month to date (${monthName(LAST_M)})`, prevLabel: "the month before", ranges: [[LAST_M, 1, LAST_D]] },
   { key: "pm", label: PM_LABEL, prevLabel: PPM_LABEL, ranges: PM_RANGES },
 ];
 export const tPeriodOf = (key: string) => TPERIODS.find((p) => p.key === key) ?? TPERIODS[0];
@@ -88,8 +89,8 @@ const daysOf = (ranges: Range[]): Day[] => {
   const out: Day[] = [];
   for (const [m, a, b] of ranges)
     for (let d = a; d <= b; d++) {
-      const dow = new Date(Date.UTC(2026, m, d)).getUTCDay();
-      out.push({ m, d, label: `${d} ${MONTHS[m]}`, sub: DOW[dow], dow });
+      const dow = new Date(Date.UTC(FIRST_YEAR, m, d)).getUTCDay();
+      out.push({ m, d, label: `${d} ${monthName(m)}`, sub: DOW[dow], dow });
     }
   return out;
 };

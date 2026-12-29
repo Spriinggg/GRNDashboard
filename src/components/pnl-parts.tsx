@@ -9,7 +9,8 @@ import { fmtDelta, fmtFull, fmtShort } from "@/components/drill-chart";
 import { FEE_PARTS } from "@/components/fee-breakdown";
 import { RM } from "@/lib/calc";
 import { CHANNELS } from "@/lib/channel-mock";
-import { YEAR } from "@/lib/overview-mock";
+import { LAST_M, TREND_FROM } from "@/lib/overview-mock";
+import { monthAxisTitle } from "@/lib/today";
 import { BASIS_LABEL, costOf, grossOf, marginOf } from "@/lib/pnl-mock";
 import type { Basis, Pnl, PnlTrendPoint } from "@/lib/pnl-mock";
 import { cn } from "@/lib/utils";
@@ -185,7 +186,7 @@ export function PnlTrend({ data, label }: { data: PnlTrendPoint[]; label: string
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle(`Month, ${YEAR}`)} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle(monthAxisTitle(TREND_FROM, LAST_M))} />
           <YAxis yAxisId="rm" tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle("Gross profit a day (RM)")} tickFormatter={(v) => rmk(Number(v))} />
           <YAxis yAxisId="pct" orientation="right" domain={[lo, hi]} tick={axis} tickLine={false} axisLine={false} width={64} label={yTitle("Margin (% of net sales)", "right")} tickFormatter={(v) => `${v}%`} />
           <Tooltip
@@ -220,7 +221,7 @@ export function PurchasesVsUsed({ data, label }: { data: PnlTrendPoint[]; label:
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle(`Month, ${YEAR}`)} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle(monthAxisTitle(TREND_FROM, LAST_M))} />
           <YAxis tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle("Purchases and food used a day (RM)")} tickFormatter={(v) => rmk(Number(v))} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}

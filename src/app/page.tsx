@@ -26,8 +26,8 @@ import { MTD_SPAN, SAMPLE_MAX, SAMPLE_MIN, buildOverview, outletMetrics, previou
 import { dowText, isOpen, spanText, toIso } from "@/lib/date-span";
 import type { DateSpan, Dow } from "@/lib/date-span";
 import { TARGET as LABOUR_TARGET } from "@/lib/labour-mock";
-import { LATEST_ISO, MONTHS, OUTLETS, REGION_LABEL, TODAY_SPAN } from "@/lib/overview-mock";
-import { previousMonthIso } from "@/lib/today";
+import { LATEST_ISO, OUTLETS, REGION_LABEL, TODAY_SPAN } from "@/lib/overview-mock";
+import { FIRST_YEAR, addDaysIso, monthName, previousMonthIso } from "@/lib/today";
 import { outletLocations } from "@/lib/outlet-locations";
 import type { Region } from "@/lib/outlet-locations";
 import type { MapPin } from "@/lib/outlet-pins";
@@ -39,9 +39,9 @@ const DEFAULT_SPAN: DateSpan = TODAY_SPAN;
 const PREV_MONTH = previousMonthIso(LATEST_ISO);
 const PRESETS: Preset[] = [
   { key: "today", label: "Today", span: DEFAULT_SPAN },
-  { key: "d7", label: "Last 7 days", span: { from: toIso(new Date(2026, SAMPLE_MAX.getMonth(), SAMPLE_MAX.getDate() - 6)), to: toIso(SAMPLE_MAX) } },
+  { key: "d7", label: "Last 7 days", span: { from: addDaysIso(LATEST_ISO, -6), to: LATEST_ISO } },
   { key: "mtd", label: "Month to date", span: MTD_SPAN },
-  ...(PREV_MONTH.from >= "2026-01-01" ? [{ key: "pm", label: MONTHS[+PREV_MONTH.from.slice(5, 7) - 1], span: PREV_MONTH }] : []),
+  ...(PREV_MONTH.from >= `${FIRST_YEAR}-01-01` ? [{ key: "pm", label: monthName(+PREV_MONTH.from.slice(5, 7) - 1), span: PREV_MONTH }] : []),
 ];
 const rmShort = (v: number) => RM(Math.round(v));
 const pts = (v: number) => `${Math.abs(v).toFixed(1)} points`;

@@ -1,11 +1,12 @@
 // The sales figures of the uploaded days, laid out the way the Sales pages ask for them: by outlet, by day, by channel.
 // The Sales by channel, Sales by outlet and P&L pages were built on generated figures (overview-mock.ts and channel-mock.ts).
 // Those modules ask this one first. A day that was uploaded gives its real figures; a day that was not gives nothing here.
-// Only calendar year 2026 is held, because the mock period model (months 0 to 10) is built around that year.
+// Days from the start of the data on are held. A month is a number that goes on counting over the years (see monthIndex in today.ts).
 import { norm } from "@/lib/calc";
 import { defaultOutletResolver } from "@/lib/outlet-directory";
 import { allocateInvoices } from "@/lib/shopee-fees";
 import type { InvoiceRow } from "@/lib/shopee-fees";
+import { isoOfDay, monthIndex } from "@/lib/today";
 import type { Store } from "@/lib/types";
 
 export type RealChannel = "walkin" | "app" | "grab" | "shopee" | "panda";
@@ -13,7 +14,6 @@ export type RealChannel = "walkin" | "app" | "grab" | "shopee" | "panda";
 export type RealCh = { gross: number; discount: number; net: number; sc: number; sst: number; commission: number; ads: number; service: number; gateway: number; adjust: number };
 export type RealDay = Partial<Record<RealChannel, RealCh>>;
 
-const YEAR = 2026;
 const empty = (): RealCh => ({ gross: 0, discount: 0, net: 0, sc: 0, sst: 0, commission: 0, ads: 0, service: 0, gateway: 0, adjust: 0 });
 const num = (v: string | null | undefined) => (v == null ? 0 : Number(v) || 0);
 
@@ -45,7 +45,7 @@ function overlayShopeeInvoices(next: Map<string, Map<number, RealDay>>, invoices
     const g = new Map<string, number>();
     for (const [key, rec] of days) {
       const v = rec.shopee?.gross ?? 0;
-      if (v > 0) g.set(`${YEAR}-${String(Math.floor(key / 100) + 1).padStart(2, "0")}-${String(key % 100).padStart(2, "0")}`, v);
+      if (v > 0) g.set(isoOfDay(Math.floor(key / 100), key % 100), v);
     }
     gross.set(outlet, g);
   }
@@ -58,8 +58,9 @@ function overlayShopeeInvoices(next: Map<string, Map<number, RealDay>>, invoices
     if (!target) next.set(outlet, (target = new Map()));
     for (const [iso, fee] of days) {
       const [y, mm, dd] = iso.split("-").map(Number);
-      if (y !== YEAR) continue;
-      const key = keyOf(mm - 1, dd);
+      const m = monthIndex(y, mm - 1);
+      if (m < 0) continue; // before the data starts
+      const key = keyOf(m, dd);
       let rec = target.get(key);
       if (!rec) {
         rec = {};
@@ -77,7 +78,9 @@ export function setRealSales(store: Store, invoices: InvoiceRow[] = []): number 
   const nextHours = new Map<string, Map<number, DayHours>>();
   for (const day of Object.values(store)) {
     const [dd, mm, yyyy] = day.date.split("/").map(Number);
-    if (yyyy !== YEAR || !mm || !dd) continue;
+    if (!yyyy || !mm || !dd) continue;
+    const m = monthIndex(yyyy, mm - 1);
+    if (m < 0) continue; // before the data starts
     // The hours of the Grab, Shopee and FoodPanda orders, kept for each platform.
     const dayHours: DayHours = {};
     for (const key of ["grab", "shopee", "apps", "panda"] as const) {
@@ -91,7 +94,7 @@ export function setRealSales(store: Store, invoices: InvoiceRow[] = []): number 
       const hk = norm(day.outlet);
       let hd = nextHours.get(hk);
       if (!hd) nextHours.set(hk, (hd = new Map()));
-      hd.set(keyOf(mm - 1, dd), dayHours);
+      hd.set(keyOf(m, dd), dayHours);
     }
     const rec: RealDay = {};
     const p = day.platforms;
@@ -129,7 +132,7 @@ export function setRealSales(store: Store, invoices: InvoiceRow[] = []): number 
     const k = norm(day.outlet);
     let days = next.get(k);
     if (!days) next.set(k, (days = new Map()));
-    days.set(keyOf(mm - 1, dd), rec);
+    days.set(keyOf(m, dd), rec);
   }
   const fresh = new Set<string>();
   if (invoices.length) overlayShopeeInvoices(next, invoices, fresh);

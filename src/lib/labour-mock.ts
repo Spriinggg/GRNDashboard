@@ -3,7 +3,8 @@
 // the same outlets and daily sales as the other pages (overview-mock.ts). Replace the builders with queries later and
 // keep the shapes.
 import { SHOW_SAMPLE } from "@/lib/flags";
-import { DOW, LAST_D, LAST_M, MONTHS, MTD_PREV, MTD_PREV_LABEL, OUTLETS, PM_LABEL, YESTERDAY, PM_RANGES, PPM_LABEL, PPM_RANGES, customKey, daysBackRanges, hourRows, lastDaysRanges, periodOf, rnd, spanOfRanges, sumDays } from "@/lib/overview-mock";
+import { DOW, LAST_D, LAST_M, MTD_PREV, MTD_PREV_LABEL, OUTLETS, PM_LABEL, YESTERDAY, PM_RANGES, PPM_LABEL, PPM_RANGES, customKey, daysBackRanges, hourRows, lastDaysRanges, periodOf, rnd, spanOfRanges, sumDays } from "@/lib/overview-mock";
+import { FIRST_YEAR, monthName } from "@/lib/today";
 import type { DateSpan } from "@/lib/date-span";
 import type { Profile, Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
@@ -30,12 +31,12 @@ const PLAN_SUM = HOUR_PLAN.reduce((a, b) => a + b, 0);
 export type VPeriodKey = "today" | "d7" | "mtd" | "pm";
 export type LPeriod = { key: string; label: string; prevLabel: string; ranges: Range[]; prev: Range[] };
 export const LPERIODS: LPeriod[] = [
-  { key: "today", label: `Today (${LAST_D} ${MONTHS[LAST_M]})`, prevLabel: "yesterday", ranges: [[LAST_M, LAST_D, LAST_D]], prev: YESTERDAY },
+  { key: "today", label: `Today (${LAST_D} ${monthName(LAST_M)})`, prevLabel: "yesterday", ranges: [[LAST_M, LAST_D, LAST_D]], prev: YESTERDAY },
   { key: "d7", label: "Last 7 days", prevLabel: "the 7 days before", ranges: lastDaysRanges(7), prev: daysBackRanges(13, 7) },
-  { key: "mtd", label: `Month to date (${MONTHS[LAST_M]})`, prevLabel: MTD_PREV_LABEL, ranges: [[LAST_M, 1, LAST_D]], prev: MTD_PREV },
+  { key: "mtd", label: `Month to date (${monthName(LAST_M)})`, prevLabel: MTD_PREV_LABEL, ranges: [[LAST_M, 1, LAST_D]], prev: MTD_PREV },
   { key: "pm", label: PM_LABEL, prevLabel: PPM_LABEL, ranges: PM_RANGES, prev: PPM_RANGES },
 ];
-// Dates picked on a calendar give a period of their own (see periodOf). It has no earlier period when the same number of days before would start before 1 Jan.
+// Dates picked on a calendar give a period of their own (see periodOf). It has no earlier period when the same number of days before would start before the data.
 const lCustom = new Map<string, LPeriod>();
 export const lPeriodOf = (key: string): LPeriod => {
   if (!key.startsWith("c:")) return LPERIODS.find((p) => p.key === key) ?? LPERIODS[0];
@@ -59,8 +60,8 @@ export type LGrid = { days: Day[]; outlets: { o: number; days: (OutletDay | null
 const daysOf = (ranges: Range[]): Day[] => {
   const out: Day[] = [];
   for (const [m, a, b] of ranges) for (let d = a; d <= b; d++) {
-    const dow = new Date(Date.UTC(2026, m, d)).getUTCDay();
-    out.push({ m, d, label: `${d} ${MONTHS[m]}`, sub: DOW[dow], dow });
+    const dow = new Date(Date.UTC(FIRST_YEAR, m, d)).getUTCDay();
+    out.push({ m, d, label: `${d} ${monthName(m)}`, sub: DOW[dow], dow });
   }
   return out;
 };

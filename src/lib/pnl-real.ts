@@ -9,14 +9,13 @@
 import { money, norm, toIsoDate } from "@/lib/calc";
 import { inFilter } from "@/lib/date-span";
 import type { DateSpan, Dow } from "@/lib/date-span";
-import { LAST_M, MONTHS, lastDay } from "@/lib/overview-mock";
+import { TREND_MONTHS, lastDay } from "@/lib/overview-mock";
 import { addPnl, grossOf, marginOf, pnlOf } from "@/lib/pnl-mock";
 import type { Basis, Pnl, PnlTrendPoint } from "@/lib/pnl-mock";
+import { isoOfDay, monthTicks } from "@/lib/today";
 import type { Day, Store } from "@/lib/types";
 
 export type RealFood = { used: number; grn: number; ideal: number; sales: number; days: number };
-
-const isoOf = (m: number, d: number) => `2026-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
 // Purchases (GRN) in ringgit for one day: food items received against a GRN (matched in the stock movement by the GRN
 // number in the reason), valued at the movement's unit cost for that item.
@@ -112,7 +111,8 @@ export function totalRealFood(total: Pnl, names: string[], map: Map<string, Real
 // with no real stock file keeps the sample figure, so the chart is never blank in a demo.
 export function pnlTrendReal(store: Store, names: string[], basis: Basis): PnlTrendPoint[] {
   const out: PnlTrendPoint[] = [];
-  for (let m = 0; m <= LAST_M; m++) {
+  const ticks = monthTicks(TREND_MONTHS);
+  for (const [i, m] of TREND_MONTHS.entries()) {
     const days = lastDay(m);
     let t: Pnl | null = null;
     for (const n of names) {
@@ -120,7 +120,7 @@ export function pnlTrendReal(store: Store, names: string[], basis: Basis): PnlTr
       t = t ? addPnl(t, p) : p;
     }
     if (!t || !t.sales) continue;
-    const rf = realFoodByName(store, { from: isoOf(m, 1), to: isoOf(m, days) });
+    const rf = realFoodByName(store, { from: isoOfDay(m, 1), to: isoOfDay(m, days) });
     let used = 0;
     let grn = 0;
     let any = false;
@@ -133,7 +133,7 @@ export function pnlTrendReal(store: Store, names: string[], basis: Basis): PnlTr
       }
     }
     if (any) t = { ...t, used, grn };
-    out.push({ id: String(m), label: MONTHS[m], sales: t.sales / days, gp: grossOf(t, basis) / days, margin: marginOf(t, basis) * 100, grn: t.grn / days, used: t.used / days });
+    out.push({ id: String(m), label: ticks[i], sales: t.sales / days, gp: grossOf(t, basis) / days, margin: marginOf(t, basis) * 100, grn: t.grn / days, used: t.used / days });
   }
   return out;
 }

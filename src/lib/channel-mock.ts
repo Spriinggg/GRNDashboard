@@ -2,7 +2,8 @@
 // the September 2026 dashboard, but every figure is still generated.
 // Built on the same outlets and daily sales as overview-mock.ts, then split into channels with fixed rules,
 // so every outlet and period shows the same numbers each time. Replace the builders with queries later.
-import { DOW, HOURS, LAST_M, MONTHS, OUTLETS, YEAR, hourLabel, hourSales, lastDay, periodOf, rnd, sumDays } from "@/lib/overview-mock";
+import { DOW, HOURS, LAST_M, OUTLETS, TREND_MONTHS, hourLabel, hourSales, lastDay, periodOf, rnd, sumDays } from "@/lib/overview-mock";
+import { FIRST_YEAR, monthName, monthTicks } from "@/lib/today";
 import type { Metric, PeriodKey, Range } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
 import { SHOW_SAMPLE } from "@/lib/flags";
@@ -180,10 +181,11 @@ export type MixBasis = "perDay" | "total";
 export function channelTrend(names: string[], metric: Metric, basis: MixBasis = "perDay", ranges?: Range[]): ChannelTrendPoint[] {
   const out: ChannelTrendPoint[] = [];
   // One bar for each month the ranges touch; a month cut short by the dates is averaged over the days that are in them.
-  const rs: Range[] = ranges ?? Array.from({ length: LAST_M + 1 }, (_, m) => [m, 1, lastDay(m)] as Range);
-  for (const [m, a, b] of rs) {
+  const rs: Range[] = ranges ?? TREND_MONTHS.map((m): Range => [m, 1, lastDay(m)]);
+  const ticks = monthTicks(rs.map(([m]) => m));
+  for (const [i, [m, a, b]] of rs.entries()) {
     const days = b - a + 1;
-    const p: ChannelTrendPoint = { id: String(m), label: MONTHS[m] };
+    const p: ChannelTrendPoint = { id: String(m), label: ticks[i] };
     const sum = zero();
     for (const n of names) {
       const v = over(n, [[m, a, b]], metric);
@@ -199,13 +201,14 @@ export function channelTrend(names: string[], metric: Metric, basis: MixBasis = 
 // ---- Drill-down: one outlet by channel, month by month and day by day --------------------------------------------------
 export type ChannelSlice = { id: string; label: string; sub?: string; vals: Record<ChannelKey, number>; soft?: boolean };
 
-// Every month the outlet traded, split by channel. The latest month is a part month, so it is drawn softer.
+// Every one of the last 12 months in which the outlet traded, split by channel. The latest month is a part month, so it is drawn softer.
 export function outletChannelMonths(name: string, metric: Metric): ChannelSlice[] {
   const out: ChannelSlice[] = [];
-  for (let m = 0; m <= LAST_M; m++) {
+  const ticks = monthTicks(TREND_MONTHS);
+  for (const [i, m] of TREND_MONTHS.entries()) {
     const vals = over(name, [[m, 1, lastDay(m)]], metric);
     if (!CHANNEL_KEYS.some((k) => vals[k] > 0)) continue;
-    out.push({ id: String(m), label: MONTHS[m], sub: m === LAST_M ? `to ${lastDay(m)} ${MONTHS[m]}` : undefined, vals, soft: m === LAST_M });
+    out.push({ id: String(m), label: ticks[i], sub: m === LAST_M ? `to ${lastDay(m)} ${monthName(m)}` : undefined, vals, soft: m === LAST_M });
   }
   return out;
 }
@@ -214,7 +217,7 @@ export function outletChannelMonths(name: string, metric: Metric): ChannelSlice[
 export function outletChannelDays(name: string, m: number, metric: Metric): ChannelSlice[] {
   const out: ChannelSlice[] = [];
   for (let d = 1; d <= lastDay(m); d++) {
-    const dow = new Date(Date.UTC(YEAR, m, d)).getUTCDay();
+    const dow = new Date(Date.UTC(FIRST_YEAR, m, d)).getUTCDay();
     out.push({ id: String(d), label: String(d), sub: DOW[dow], vals: over(name, [[m, d, d]], metric), soft: ![0, 5, 6].includes(dow) });
   }
   return out;
@@ -273,7 +276,7 @@ export function channelDaysIn(names: string[], ranges: Range[], metric: Metric):
         const v = over(n, [[m, d, d]], metric);
         for (const k of CHANNEL_KEYS) sum[k] += v[k];
       }
-      const p: ChannelTrendPoint = { id: `${m}-${d}`, label: many ? `${d} ${MONTHS[m]}` : String(d), sub: DOW[new Date(Date.UTC(YEAR, m, d)).getUTCDay()] };
+      const p: ChannelTrendPoint = { id: `${m}-${d}`, label: many ? `${d} ${monthName(m)}` : String(d), sub: DOW[new Date(Date.UTC(FIRST_YEAR, m, d)).getUTCDay()] };
       for (const k of CHANNEL_KEYS) p[k] = Math.round(sum[k]);
       out.push(p);
     }
@@ -291,7 +294,7 @@ export function channelDays(names: string[], m: number, metric: Metric): Channel
       const v = over(n, [[m, d, d]], metric);
       for (const k of CHANNEL_KEYS) sum[k] += v[k];
     }
-    const p: ChannelTrendPoint = { id: String(d), label: String(d), sub: DOW[new Date(Date.UTC(YEAR, m, d)).getUTCDay()] };
+    const p: ChannelTrendPoint = { id: String(d), label: String(d), sub: DOW[new Date(Date.UTC(FIRST_YEAR, m, d)).getUTCDay()] };
     for (const k of CHANNEL_KEYS) p[k] = Math.round(sum[k]);
     out.push(p);
   }

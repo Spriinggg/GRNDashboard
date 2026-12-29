@@ -6,20 +6,21 @@ import { outletLocations, type Region } from "@/lib/outlet-locations";
 import { fromIso, spanText, toIso } from "@/lib/date-span";
 import type { DateSpan } from "@/lib/date-span";
 import { realDayTotal, realHours, salesVersion } from "@/lib/real-sales";
-import { addDaysIso, latestDay } from "@/lib/today";
+import { FIRST_YEAR, addDaysIso, calendarMonth, isoOfDay, latestDay, monthIndex, monthLabel, monthName, monthTicks } from "@/lib/today";
 
 export type Metric = "sales" | "pizzas";
 export type Level = "network" | "outlet" | "month" | "day";
-export type PeriodKey = string; // "mtd", "ytd" or a month such as "m9" for October
+export type PeriodKey = string; // "mtd", "ytd" or a month such as "m9" for October 2026 and "m12" for January 2027
 
-export const YEAR = 2026;
 // The latest day is today, so the calendars and the "month to date" periods run up to today and not to a day typed into the code. A day with
-// no file yet simply has no figures. Outside the data year it is clamped to the year's last (or first) day.
-const LATEST = latestDay(YEAR);
-export const LAST_M = LATEST.m; // 0-based month of the latest day
+// no file yet simply has no figures.
+const LATEST = latestDay();
+export const LAST_M = LATEST.m; // month of the latest day, counted from January 2026 (12 is January 2027, see today.ts)
 export const LAST_D = LATEST.d;
 export const IDEAL_FC = 30; // ideal food cost, % of sales
-export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// The month charts show the last 12 months, so in January they do not start again from a single bar.
+export const TREND_FROM = Math.max(0, LAST_M - 11);
+export const TREND_MONTHS = Array.from({ length: LAST_M - TREND_FROM + 1 }, (_, i) => TREND_FROM + i);
 export const DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export { REGION_LABEL } from "@/lib/outlet-locations";
 
@@ -56,17 +57,17 @@ const DOW_F = [1.15, 0.85, 0.85, 0.9, 0.95, 1.2, 1.35];
 const PROFILE = [2, 5, 10, 11, 7, 4, 4, 7, 11, 13, 11, 7, 3]; // share of the day by hour: lunch and dinner peaks
 const WEEKEND_ADJ = [1, 1, 1.2, 1.25, 1.15, 1, 1, 1, 1.05, 1.1, 1.1, 1, 1];
 
-export const dim = (m: number) => new Date(Date.UTC(YEAR, m + 1, 0)).getUTCDate();
+export const dim = (m: number) => new Date(Date.UTC(FIRST_YEAR, m + 1, 0)).getUTCDate();
 export const lastDay = (m: number) => (m === LAST_M ? LAST_D : dim(m));
-const dowOf = (m: number, d: number) => new Date(Date.UTC(YEAR, m, d)).getUTCDay();
-export const dayLong = (m: number, d: number) => `${DOW[dowOf(m, d)]} ${d} ${MONTHS[m]}`;
+const dowOf = (m: number, d: number) => new Date(Date.UTC(FIRST_YEAR, m, d)).getUTCDay();
+export const dayLong = (m: number, d: number) => `${DOW[dowOf(m, d)]} ${d} ${monthName(m)}`;
 
 function daySales(o: Profile, m: number, d: number): number {
   const real = realDayTotal(o.name, m, d); // an uploaded day gives its real net sales, whatever the flag says
   if (real !== null) return real; // not rounded, so the sums match the files to the sen
   if (!SHOW_SAMPLE || m < o.open) return 0; // without the flag every generated figure is 0, so the pages draw empty until real data is loaded
   const ramp = m === o.open ? 0.7 : 1;
-  return Math.round(o.base * DOW_F[dowOf(m, d)] * SEASON[m] * (1 + m * 0.012) * ramp * (0.86 + rnd(`d${o.name}${m}-${d}`) * 0.28));
+  return Math.round(o.base * DOW_F[dowOf(m, d)] * SEASON[calendarMonth(m)] * (1 + m * 0.012) * ramp * (0.86 + rnd(`d${o.name}${m}-${d}`) * 0.28));
 }
 
 const memo = new Map<string, number>();
@@ -99,32 +100,31 @@ export function hourSales(o: Profile, m: number, d: number): number[] {
 export type Range = [m: number, d1: number, d2: number];
 export type Period = { key: PeriodKey; label: string; prevLabel: string; ranges: Range[]; prev: Range[] | null };
 const whole = (m: number): Range => [m, 1, lastDay(m)];
-// Yesterday, the day before today (the last day of the month before when today is the 1st). Empty in the first days of the year's data.
+// Yesterday, the day before today (the last day of the month before when today is the 1st). Empty on the first day of the data.
 export const YESTERDAY: Range[] = LAST_D > 1 ? [[LAST_M, LAST_D - 1, LAST_D - 1]] : LAST_M > 0 ? [[LAST_M - 1, dim(LAST_M - 1), dim(LAST_M - 1)]] : [];
-// Today, month to date, year to date, then each finished month, newest first.
+// Today, month to date, year to date (from January of this year), then the last 12 finished months, newest first.
 export const PERIODS: Period[] = [
-  { key: "today", label: `Today (${LAST_D} ${MONTHS[LAST_M]})`, prevLabel: "yesterday", ranges: [[LAST_M, LAST_D, LAST_D]], prev: YESTERDAY.length ? YESTERDAY : null },
-  { key: "mtd", label: `Month to date (${MONTHS[LAST_M]})`, prevLabel: LAST_M > 0 ? `same days in ${MONTHS[LAST_M - 1]}` : "", ranges: [[LAST_M, 1, LAST_D]], prev: LAST_M > 0 ? [[LAST_M - 1, 1, Math.min(LAST_D, dim(LAST_M - 1))]] : null },
-  { key: "ytd", label: "Year to date", prevLabel: "", ranges: Array.from({ length: LAST_M + 1 }, (_, m) => whole(m)), prev: null },
-  ...Array.from({ length: LAST_M }, (_, i): Period => {
+  { key: "today", label: `Today (${LAST_D} ${monthName(LAST_M)})`, prevLabel: "yesterday", ranges: [[LAST_M, LAST_D, LAST_D]], prev: YESTERDAY.length ? YESTERDAY : null },
+  { key: "mtd", label: `Month to date (${monthName(LAST_M)})`, prevLabel: LAST_M > 0 ? `same days in ${monthName(LAST_M - 1)}` : "", ranges: [[LAST_M, 1, LAST_D]], prev: LAST_M > 0 ? [[LAST_M - 1, 1, Math.min(LAST_D, dim(LAST_M - 1))]] : null },
+  { key: "ytd", label: "Year to date", prevLabel: "", ranges: Array.from({ length: calendarMonth(LAST_M) + 1 }, (_, i) => whole(LAST_M - calendarMonth(LAST_M) + i)), prev: null },
+  ...Array.from({ length: Math.min(LAST_M, 12) }, (_, i): Period => {
     const m = LAST_M - 1 - i;
-    return { key: `m${m}`, label: `${MONTHS[m]} ${YEAR}`, prevLabel: m > 0 ? MONTHS[m - 1] : "", ranges: [whole(m)], prev: m > 0 ? [whole(m - 1)] : null };
+    return { key: `m${m}`, label: monthLabel(m), prevLabel: m > 0 ? monthName(m - 1) : "", ranges: [whole(m)], prev: m > 0 ? [whole(m - 1)] : null };
   }),
 ];
 // ---- Dates chosen on a calendar -----------------------------------------------------------------------------------
 // A period can also be any dates picked on the calendar. Its key is "c:" and the two dates ("c:2026-11-03..2026-11-20"), so every function that
 // takes a period key works for it without change. Its earlier period is the same number of days ending the day before, or none when that
-// would start before 1 Jan. The data runs from 1 Jan to the latest day (LAST_M, LAST_D), so a pick beyond it is cut to it.
-export const PERIOD_MIN = new Date(YEAR, 0, 1);
-export const PERIOD_MAX = new Date(YEAR, LAST_M, LAST_D);
-const isoOf = (m: number, d: number) => `${YEAR}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+// would start before the data. The data runs from 1 Jan 2026 to the latest day (LAST_M, LAST_D), so a pick beyond it is cut to it.
+export const PERIOD_MIN = new Date(FIRST_YEAR, 0, 1);
+export const PERIOD_MAX = new Date(FIRST_YEAR, LAST_M, LAST_D);
 
 /** The first and last day of a list of month ranges, as a date span. */
 export function spanOfRanges(ranges: Range[]): DateSpan {
   if (!ranges.length) return { from: "", to: "" };
   const first = ranges.reduce((a, r) => (r[0] * 100 + r[1] < a[0] * 100 + a[1] ? r : a));
   const last = ranges.reduce((a, r) => (r[0] * 100 + r[2] > a[0] * 100 + a[2] ? r : a));
-  return { from: isoOf(first[0], first[1]), to: isoOf(last[0], last[2]) };
+  return { from: isoOfDay(first[0], first[1]), to: isoOfDay(last[0], last[2]) };
 }
 
 /** A date span cut to the days that have data and split by month. */
@@ -135,14 +135,16 @@ export function rangesOfSpan(s: DateSpan): Range[] {
   const b = to > PERIOD_MAX ? PERIOD_MAX : to;
   if (a > b) return [];
   const out: Range[] = [];
-  for (let m = a.getMonth(); m <= b.getMonth(); m++) out.push([m, m === a.getMonth() ? a.getDate() : 1, m === b.getMonth() ? b.getDate() : dim(m)]);
+  const first = monthIndex(a.getFullYear(), a.getMonth());
+  const last = monthIndex(b.getFullYear(), b.getMonth());
+  for (let m = first; m <= last; m++) out.push([m, m === first ? a.getDate() : 1, m === last ? b.getDate() : dim(m)]);
   return out;
 }
 
 export const customKey = (s: DateSpan): PeriodKey => `c:${s.from}..${s.to}`;
 
 /** The latest day (today) as "YYYY-MM-DD". */
-export const LATEST_ISO = isoOf(LAST_M, LAST_D);
+export const LATEST_ISO = isoOfDay(LAST_M, LAST_D);
 /** The dates every page opens on: today only. */
 export const TODAY_SPAN: DateSpan = { from: LATEST_ISO, to: LATEST_ISO };
 /** The period every page opens on (and goes back to on Clear): today only. */
@@ -151,15 +153,15 @@ export const DEFAULT_PERIOD: PeriodKey = "today";
 /** The days from `from` back to `to` back from today (6 and 0 is the last 7 days, 13 and 7 the 7 days before), split by month. */
 export const daysBackRanges = (from: number, to: number): Range[] => rangesOfSpan({ from: addDaysIso(LATEST_ISO, -from), to: addDaysIso(LATEST_ISO, -to) });
 export const lastDaysRanges = (n: number): Range[] => daysBackRanges(n - 1, 0);
-// The month before, and the one before that, for the quick periods of the sample pages. Empty when today is too early in the year to have them.
+// The month before, and the one before that, for the quick periods of the sample pages. Empty when the data does not go back that far.
 const wholeOf = (m: number): Range[] => (m >= 0 ? [[m, 1, dim(m)]] : []);
 export const PM_RANGES = wholeOf(LAST_M - 1);
 export const PPM_RANGES = wholeOf(LAST_M - 2);
-export const PM_LABEL = LAST_M > 0 ? `${MONTHS[LAST_M - 1]} ${YEAR}` : "";
-export const PPM_LABEL = LAST_M > 1 ? MONTHS[LAST_M - 2] : "";
+export const PM_LABEL = LAST_M > 0 ? monthLabel(LAST_M - 1) : "";
+export const PPM_LABEL = LAST_M > 1 ? monthName(LAST_M - 2) : "";
 /** The same days of the month before, for month to date. */
 export const MTD_PREV: Range[] = LAST_M > 0 ? [[LAST_M - 1, 1, Math.min(LAST_D, dim(LAST_M - 1))]] : [];
-export const MTD_PREV_LABEL = LAST_M > 0 ? `same days in ${MONTHS[LAST_M - 1]}` : "";
+export const MTD_PREV_LABEL = LAST_M > 0 ? `same days in ${monthName(LAST_M - 1)}` : "";
 const customCache = new Map<string, Period>(); // the same object each time, so a page's useMemo on the period does not run again
 function customPeriod(key: PeriodKey): Period {
   const hit = customCache.get(key);
@@ -226,14 +228,16 @@ export function networkRows(region: "all" | Region, period: PeriodKey, metric: M
 export function outletRows(name: string, metric: Metric): Row[] {
   const o = byName(name);
   const rows: Omit<Row, "share">[] = [];
-  for (let m = Math.max(o.open, 0); m <= LAST_M; m++) {
+  const ticks = monthTicks(TREND_MONTHS);
+  for (const [i, m] of TREND_MONTHS.entries()) {
+    if (m < o.open) continue;
     const days = lastDay(m);
     const v = sumDays(o, m, 1, days);
     const pv = m - 1 >= o.open ? sumDays(o, m - 1, 1, lastDay(m - 1)) : 0;
     rows.push({
       key: String(m),
-      label: MONTHS[m],
-      sub: m === LAST_M ? `to ${LAST_D} Nov` : undefined,
+      label: ticks[i],
+      sub: m === LAST_M ? `to ${LAST_D} ${monthName(m)}` : undefined,
       value: conv(o, metric, v),
       delta: pv > 0 ? change(v / days, pv / lastDay(m - 1)) : null, // daily average, so a part month is fair
       fc: SHOW_SAMPLE && v > 0 ? fcPct(o, m) : null,
@@ -275,14 +279,15 @@ export function realHourRows(name: string, m: number, d: number): Row[] {
 }
 
 // ---- Trend by month, for the line chart ---------------------------------------------------------------------------
-export type TrendPoint = { label: string; total: number; [outlet: string]: number | string | null };
+export type TrendPoint = { month: number; label: string; total: number; [outlet: string]: number | string | null };
 
-// Average per day for each month, so a part month (November) is not drawn as a drop. null before an outlet opened.
+// Average per day for each month, so a part month is not drawn as a drop. null before an outlet opened.
 export function trendRows(names: string[], metric: Metric): TrendPoint[] {
   const out: TrendPoint[] = [];
-  for (let m = 0; m <= LAST_M; m++) {
+  const ticks = monthTicks(TREND_MONTHS);
+  for (const [i, m] of TREND_MONTHS.entries()) {
     const days = lastDay(m);
-    const p: TrendPoint = { label: MONTHS[m], total: 0 };
+    const p: TrendPoint = { month: m, label: ticks[i], total: 0 };
     let total = 0;
     for (const n of names) {
       const o = byName(n);

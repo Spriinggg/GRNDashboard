@@ -7,7 +7,8 @@ import { fmtFull, fmtTick } from "@/components/drill-chart";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import type { ChannelKey, ChannelTrendPoint } from "@/lib/channel-mock";
 import { CHANNELS } from "@/lib/channel-mock";
-import { YEAR } from "@/lib/overview-mock";
+import { LAST_M, TREND_FROM } from "@/lib/overview-mock";
+import { monthAxisTitle } from "@/lib/today";
 import type { Metric, TrendPoint } from "@/lib/overview-mock";
 
 const axis = { fontSize: 12, fill: "var(--muted-foreground)" } as const;
@@ -30,7 +31,7 @@ export function TrendLines({ data, keys, mode, hot, metric, label }: { data: Tre
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle(`Month, ${YEAR}`)} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} height={X_H} label={xTitle(monthAxisTitle(TREND_FROM, LAST_M))} />
           <YAxis tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle(perDay(metric))} tickFormatter={yTick(metric)} />
           <Tooltip
             content={(p) => {
@@ -79,7 +80,7 @@ export function ChannelStack({ data, keys, focus, metric, label, unit, onPick, x
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
           <CartesianGrid vertical={false} stroke="var(--border)" />
-          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 16 ? Math.ceil(data.length / (data.some((d) => d.label.length > 3) ? 8 : 16)) - 1 : 0} height={X_H} label={xTitle(xText ?? (onPick ? `Month, ${YEAR}` : "Day"))} />
+          <XAxis dataKey="label" tick={axis} tickLine={false} axisLine={{ stroke: "var(--border)" }} interval={data.length > 16 ? Math.ceil(data.length / (data.some((d) => d.label.length > 3) ? 8 : 16)) - 1 : data.some((d) => d.label.length > 3) ? "equidistantPreserveStart" : 0} height={X_H} label={xTitle(xText ?? "Day")} />
           <YAxis tick={axis} tickLine={false} axisLine={false} width={72} label={yTitle(yText ?? (unit.startsWith("total for the month") ? (metric === "sales" ? "Net sales a month (RM)" : "Pizzas sold a month (qty)") : perDay(metric)))} tickFormatter={yTick(metric)} />
           <Tooltip
             cursor={{ fill: "var(--muted)" }}

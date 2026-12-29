@@ -20,7 +20,7 @@ import { useTableView } from "@/hooks/use-table-view";
 import { NO_SPAN, fromIso, isOpen, spanText, type DateSpan } from "@/lib/date-span";
 import { todayIso } from "@/lib/today";
 import { CHANNELS } from "@/lib/channel-mock";
-import { ITEM_CHANNELS, ITEM_SALES_READY, SHOW_DUMMY, groupOf, mergeItemSales, monthEnd, monthLong, monthShort, monthStart, rm, short, qty, rmShort, rmu, spanToRange, sum, units, useBaskets, useItemSales } from "@/lib/item-sales";
+import { ITEM_CHANNELS, ITEM_SALES_READY, SHOW_DUMMY, groupOf, mergeItemSales, monthEnd, monthLong, monthShort, monthStart, monthTicksOf, rm, short, qty, rmShort, rmu, spanToRange, sum, units, useBaskets, useItemSales } from "@/lib/item-sales";
 import type { ItemChannel, ItemRow, ItemSalesData } from "@/lib/item-sales";
 import { cn } from "@/lib/utils";
 
@@ -396,7 +396,9 @@ function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { mon
   const monthPresets = (a: number, b: number): Preset[] => {
     const whole = (m: string) => ({ from: monthStart(m), to: monthEnd(m) });
     const out: Preset[] = [{ key: "cur", label: `${months.includes(currentMonth) ? "Current month" : "Latest month"} (${monthShort(openMonth)})`, span: defaultSpan }];
-    if (b > a) out.push({ key: "ytd", label: "Year to date", span: { from: monthStart(months[a]), to: monthEnd(months[b]) } });
+    // From the first month of the newest year. In January that is the current month, so there is no separate button.
+    const y = months.findIndex((m, i) => i >= a && m.slice(0, 4) === months[b].slice(0, 4));
+    if (b > y) out.push({ key: "ytd", label: "Year to date", span: { from: monthStart(months[y]), to: monthEnd(months[b]) } });
     for (let i = b; i >= a; i--) if (months[i] !== openMonth) out.push({ key: months[i], label: `${monthLong(months[i])}`, span: whole(months[i]) });
     return out;
   };
@@ -741,7 +743,7 @@ function ItemSales({ months, items, outlets, channel, onChannel, loaded }: { mon
                 <SortHead label="RM per unit" sortKey="avg" sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
                 <SortHead label="Share" sortKey="share" sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
                 {tMonths.map((m, i) => (
-                  <SortHead key={m} label={monthShort(m)} sortKey={`m${tFrom + i}`} sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
+                  <SortHead key={m} label={monthTicksOf(tMonths)[i]} sortKey={`m${tFrom + i}`} sort={tv.sort} onSort={tv.toggleSort} className="text-right" />
                 ))}
               </TableRow>
             </TableHeader>

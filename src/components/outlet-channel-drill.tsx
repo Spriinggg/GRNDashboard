@@ -10,7 +10,7 @@ import { Seg } from "@/components/sales-ui";
 import { Button } from "@/components/ui/button";
 import { CHANNELS, outletChannelDays, outletChannelMonths } from "@/lib/channel-mock";
 import type { Channel, ChannelKey, ChannelRow, ChannelSlice } from "@/lib/channel-mock";
-import { MONTHS, YEAR } from "@/lib/overview-mock";
+import { monthLabel } from "@/lib/today";
 import type { Metric } from "@/lib/overview-mock";
 import { cn } from "@/lib/utils";
 
@@ -131,10 +131,10 @@ export function OutletChannelDrill({ rows, channels, metric, measureLabel, perio
     else if (level === "months") setPath((p) => ({ ...p, month: +id }));
   };
   const up = () => setPath((p) => (p.month !== undefined ? { outlet: p.outlet } : {}));
-  const crumbs = [{ label: "All outlets", d: 0 }, ...(path.outlet ? [{ label: path.outlet, d: 1 }] : []), ...(path.month !== undefined ? [{ label: `${MONTHS[path.month]} ${YEAR}`, d: 2 }] : [])];
+  const crumbs = [{ label: "All outlets", d: 0 }, ...(path.outlet ? [{ label: path.outlet, d: 1 }] : []), ...(path.month !== undefined ? [{ label: monthLabel(path.month), d: 2 }] : [])];
   const goTo = (d: number) => setPath((p) => (d === 0 ? {} : d === 1 ? { outlet: p.outlet } : p));
   const who = ch ? ch.label : "each channel";
-  const title = level === "outlets" ? `${end === "top" ? "Best" : "Weakest"} outlets for ${who}` : level === "months" ? `${path.outlet}: ${measureLabel.toLowerCase()} by month and channel` : `${path.outlet}, ${MONTHS[path.month!]} ${YEAR}: by day and channel`;
+  const title = level === "outlets" ? `${end === "top" ? "Best" : "Weakest"} outlets for ${who}` : level === "months" ? `${path.outlet}: ${measureLabel.toLowerCase()} by month and channel` : `${path.outlet}, ${monthLabel(path.month!)}: by day and channel`;
   const hint = level === "outlets" ? `${periodLabel}. Click an outlet to see its months.` : level === "months" ? "Click a month to see its days." : "Last level. Weekends are stronger, weekdays softer.";
 
   return (

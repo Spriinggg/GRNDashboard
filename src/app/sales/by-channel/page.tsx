@@ -23,9 +23,10 @@ import { useTableView } from "@/hooks/use-table-view";
 import { CHANNELS, CHANNEL_KEYS, HOUR_KEYS, channelDaysIn, channelHours, channelTrend, channelView, feesOf, mixOutlets, settlementOf } from "@/lib/channel-mock";
 import type { ChannelKey, MixBasis } from "@/lib/channel-mock";
 import { hasRealHours } from "@/lib/real-sales";
-import { DEFAULT_PERIOD, LAST_M, MONTHS, PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, YEAR, lastDay, periodKeyOfSpan, periodOf, rangesOfSpan, spanOfRanges } from "@/lib/overview-mock";
+import { DEFAULT_PERIOD, PERIOD_MAX, PERIOD_MIN, PERIOD_PRESETS, REGION_LABEL, TREND_FROM, lastDay, periodKeyOfSpan, periodOf, rangesOfSpan, spanOfRanges } from "@/lib/overview-mock";
 import type { Metric, PeriodKey } from "@/lib/overview-mock";
 import type { Region } from "@/lib/outlet-locations";
+import { isoOfDay, monthAxisTitle, monthIndex, monthLabel } from "@/lib/today";
 import { isOpen, spanText, toIso } from "@/lib/date-span";
 import type { DateSpan } from "@/lib/date-span";
 import { FULL_DAY, isFullDay, timeText } from "@/lib/time-range";
@@ -34,8 +35,8 @@ import { cn } from "@/lib/utils";
 
 type Measure = "sales" | "orders";
 type Grain = "month" | "day" | "hour";
-// The mix chart opens on every day of the year so far.
-const FULL_SPAN: DateSpan = { from: toIso(PERIOD_MIN), to: toIso(PERIOD_MAX) };
+// The mix chart opens on the last 12 months, up to today.
+const FULL_SPAN: DateSpan = { from: isoOfDay(TREND_FROM, 1), to: toIso(PERIOD_MAX) };
 // The words of the mix chart for each way of showing a month. "Per outlet" divides by the outlets that sold something that month.
 const BASIS_TEXT: Record<MixBasis, (w: string) => string> = {
   perDay: (w) => `Average ${w} per day`,
@@ -81,20 +82,19 @@ function SalesByChannel() {
     () => (grain === "hour" ? channelHours(names, metric, mixRanges, time) : grain === "day" ? channelDaysIn(names, mixRanges, metric) : channelTrend(names, metric, basis, mixRanges)),
     [grain, names, metric, mixRanges, time, basis],
   );
-  const pad2 = (n: number) => String(n).padStart(2, "0");
   const openMonth = (id: string) => {
     const m = +id;
-    setMixSpan({ from: `${YEAR}-${pad2(m + 1)}-01`, to: `${YEAR}-${pad2(m + 1)}-${pad2(lastDay(m))}` });
+    setMixSpan({ from: isoOfDay(m, 1), to: isoOfDay(m, lastDay(m)) });
   };
   const openDay = (id: string) => {
     const [m, d] = id.split("-").map(Number);
-    const iso = `${YEAR}-${pad2(m + 1)}-${pad2(d)}`;
+    const iso = isoOfDay(m, d);
     setMixTime(FULL_DAY);
     setMixSpan({ from: iso, to: iso });
   };
   // One step up: the hours of a day go back to its month, the days of a month back to the year.
   const mixBack = () => {
-    if (grain === "hour") openMonth(String(+mixSpan.from.slice(5, 7) - 1));
+    if (grain === "hour") openMonth(String(monthIndex(+mixSpan.from.slice(0, 4), +mixSpan.from.slice(5, 7) - 1)));
     else {
       setMixSpan(FULL_SPAN);
       setMixTime(FULL_DAY);
@@ -318,7 +318,7 @@ function SalesByChannel() {
               unit={grain === "hour" ? "per hour" : grain === "day" ? "total for the day" : BASIS_UNIT[basis]}
               label={grain === "hour" ? `${what} in each hour of ${spanText(mixSpan)}, by delivery platform.` : grain === "day" ? `${what} by day, ${spanText(mixSpan)}, by channel.` : `${BASIS_TEXT[basis](what.toLowerCase())} by month and channel.`}
               onPick={grain === "month" ? openMonth : grain === "day" && canHour ? openDay : undefined}
-              xText={grain === "hour" ? "Hour of the day (24-hour clock)" : grain === "day" ? (mixRanges.length === 1 ? `Day, ${MONTHS[mixRanges[0][0]]} ${YEAR}` : "Day") : undefined}
+              xText={grain === "hour" ? "Hour of the day (24-hour clock)" : grain === "day" ? (mixRanges.length === 1 ? `Day, ${monthLabel(mixRanges[0][0])}` : "Day") : mixRanges.length ? monthAxisTitle(mixRanges[0][0], mixRanges[mixRanges.length - 1][0]) : undefined}
               yText={grain === "hour" ? (metric === "sales" ? "Net sales in the hour (RM)" : "Pizzas sold in the hour (qty)") : undefined}
             />
             <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
